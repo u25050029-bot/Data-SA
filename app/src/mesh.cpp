@@ -51,7 +51,87 @@ void add_square(float x, float y, float h, uint32_t rgba, float minz, std::vecto
   out.insert(out.end(), {a, b, c, a, c, d});
 }
 
+void add_disc(float x, float y, float r, uint32_t rgba, float minz, std::vector<Vertex>& out) {
+  // an octagon reads as a circle at map symbol sizes
+  static const float k[9][2] = {{1, 0}, {0.7071f, 0.7071f}, {0, 1}, {-0.7071f, 0.7071f}, {-1, 0},
+                                {-0.7071f, -0.7071f}, {0, -1}, {0.7071f, -0.7071f}, {1, 0}};
+  const Vertex c{x, y, 0, 0, rgba, minz};
+  for (int i = 0; i < 8; ++i)
+    out.insert(out.end(), {c, Vertex{x, y, k[i][0] * r, k[i][1] * r, rgba, minz}, Vertex{x, y, k[i + 1][0] * r, k[i + 1][1] * r, rgba, minz}});
+}
+
+bool web_pass(const layers::Extra& e, const mvt::Feature& f) {
+  if (e.year) {
+    if (const auto y0 = f.num("y0"); y0 && *y0 > e.year) return false;
+    if (const auto y1 = f.num("y1"); y1 && *y1 <= e.year) return false;
+  }
+  if (!e.option) return true;
+  switch (e.option->kind) {
+    case layers::LayerOption::Filter:
+      return e.opt == "all" || f.num("f_" + e.opt).value_or(0) > 0;
+    case layers::LayerOption::Set: {
+      const std::string g = f.str("grp");
+      return g.empty() || e.opt.find(g) != std::string::npos;
+    }
+    default: return true;
+  }
+}
+
+uint32_t web_rgb(const layers::Extra& e, const mvt::Feature& f) {
+  double v = f.num("rgb").value_or(0x9fb3c8);
+  if (e.option && e.option->kind == layers::LayerOption::Colour && e.opt != e.option->def)
+    v = f.num("rgb_" + e.opt).value_or(v);
+  return uint32_t(v);
+}
+
 namespace {
+
+style::Rgba rgb_of(uint32_t v, double a) {
+  return {uint8_t(v >> 16 & 0xff), uint8_t(v >> 8 & 0xff), uint8_t(v & 0xff), uint8_t(std::clamp(a, 0.0, 255.0))};
+}
+
+// One feature of a layer built with the website's styling: its colour, alpha, width and size.
+void web_feature(const layers::Extra& e, const mvt::Feature& f, int z, Mesh& out) {
+  if (!web_pass(e, f)) return;
+  const uint32_t rgb = web_rgb(e, f);
+  const float minz = float(f.num("minz").value_or(0));
+  const double la = f.num("la").value_or(220);
+  const uint32_t lrgb = f.num("lrgb") ? uint32_t(*f.num("lrgb")) : rgb;
+  const float w = float(f.num("w").value_or(1.0));
+  switch (f.type) {
+    case mvt::GeomType::Polygon: {
+      const double a = f.num("a").value_or(70);
+      if (a > 0) {
+        const size_t before = out.fill.size();
+        add_polygon(f, rgb_of(rgb, a).packed(), out.fill);
+        if (minz > 0)
+          for (size_t i = before; i < out.fill.size(); ++i) out.fill[i].minz = minz;
+      }
+      const float lminz = std::max(minz, float(f.num("lminz").value_or(0)));
+      for (const auto& ring : f.parts) add_line(ring, std::max(0.35f, w * 0.5f), rgb_of(lrgb, la).packed(), lminz, false, out.lines);
+      break;
+    }
+    case mvt::GeomType::Line: {
+      const bool dash = f.num("dash").value_or(0) > 0;
+      for (const auto& part : f.parts) add_line(part, std::max(0.4f, w * 0.5f), rgb_of(rgb, la).packed(), minz, dash, out.lines);
+      break;
+    }
+    case mvt::GeomType::Point: {
+      // the website's ScatterplotLayer: a 1 px dark rim, a touch bigger once zoomed in
+      const float r = float(f.num("r").value_or(4)) * (z >= 12 ? 1.3f : z < 6 ? 0.85f : 1.0f);
+      const uint32_t fill = rgb_of(rgb, f.num("a").value_or(230)).packed();
+      const uint32_t rim = f.num("lrgb") ? rgb_of(lrgb, 255).packed() : style::hex("#0a0f19", 0.86f).packed();
+      for (const auto& part : f.parts)
+        for (const auto& p : part) {
+          if (p.x < 0 || p.y < 0 || p.x >= 1 || p.y >= 1) continue;
+          add_disc(p.x, p.y, r + 1.0f, rim, minz, out.symbols);
+          add_disc(p.x, p.y, r, fill, minz, out.symbols);
+        }
+      break;
+    }
+    default: break;
+  }
+}
 
 void outline(const mvt::Feature& f, float hw, uint32_t rgba, float minz, std::vector<Vertex>& out) {
   for (const auto& ring : f.parts) add_line(ring, hw, rgba, minz, false, out);
@@ -167,7 +247,7 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
         }
       }
     }
-    if (const auto* l = tile.layer("province")) {
+    if (const auto* l = tile.layer("province"); l && ms.provinces) {
       for (const auto& f : l->features)
         if (f.type == mvt::GeomType::Polygon) outline(f, 0.7f, style::prov_border().packed(), 0, out.lines);
     }
@@ -210,6 +290,10 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
         return c.packed();
       };
       for (const auto& f : l->features) {
+        if (e.mode == layers::Extra::Auto && f.num("rgb")) {
+          web_feature(e, f, z, out);
+          continue;
+        }
         switch (f.type) {
           case mvt::GeomType::Polygon: {
             if (e.mode == layers::Extra::Outline) {

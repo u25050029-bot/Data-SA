@@ -217,6 +217,40 @@ void App::kv_row(const char* k, const std::string& v) {
   ImGui::Dummy(ImVec2(w, 24));
 }
 
+// A row whose value may be long (school results by year, the ward rank card): wraps under its label.
+void App::kv_wrap(const char* k, const std::string& v, bool part) {
+  const float w = ImGui::GetContentRegionAvail().x;
+  const ImVec2 vs = font_mono_->CalcTextSizeA(12, FLT_MAX, 0, v.c_str());
+  const ImVec2 ks = font_small_->CalcTextSizeA(12.5f, FLT_MAX, 0, k);
+  if (ks.x + vs.x + 16 <= w) {
+    if (!part) {
+      kv_row(k, v);
+      return;
+    }
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    auto* dl = ImGui::GetWindowDrawList();
+    dl->AddText(font_small_, 12, ImVec2(p.x, p.y + 1), u32(kFaint), k);
+    dl->AddText(font_mono_, 11.5f, ImVec2(p.x + w - font_mono_->CalcTextSizeA(11.5f, FLT_MAX, 0, v.c_str()).x, p.y + 1), u32(kMuted), v.c_str());
+    ImGui::Dummy(ImVec2(w, 18));
+    return;
+  }
+  ImGui::PushFont(font_small_);
+  ImGui::PushStyleColor(ImGuiCol_Text, col(part ? kFaint : kMuted));
+  ImGui::TextUnformatted(k);
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  ImGui::PushFont(font_mono_);
+  ImGui::PushStyleColor(ImGuiCol_Text, col(kInk));
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
+  ImGui::TextWrapped("%s", v.c_str());
+  ImGui::PopTextWrapPos();
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + 2), ImVec2(p.x + w, p.y + 2), u32(kLine, 0.6f));
+  ImGui::Dummy(ImVec2(w, 6));
+}
+
 // ------------------------------------------------------------------ cards
 
 void App::ui_home() {
@@ -617,10 +651,46 @@ void App::ui_facility(Card& c) {
     std::string prov;
     const std::string muni = muni_name_at(geo::mx(c.lon), geo::my(c.lat), &prov);
     if (!muni.empty()) kv_row("Municipality", muni);
-    static const std::set<std::string> skip = {"name", "detail", "layer"};
-    for (const auto& [k, v] : p.items()) {
-      if (skip.count(k)) continue;
-      kv_row(k.c_str(), prop_text(v));
+    if (p.contains("rows") && p["rows"].is_string()) {
+      // layers built with the website's card rows (web_more.py): label TAB value, in the website's order
+      const std::string rs = p["rows"].get<std::string>();
+      size_t a = 0;
+      while (a < rs.size()) {
+        size_t b = rs.find('\n', a);
+        if (b == std::string::npos) b = rs.size();
+        const std::string line = rs.substr(a, b - a);
+        a = b + 1;
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        std::string k = line.substr(0, tab);
+        const bool sub = k.rfind("  ", 0) == 0;  // indented: a part of the row above (vote shares, rank card)
+        if (sub) k = "   " + k.substr(2);
+        kv_wrap(k.c_str(), line.substr(tab + 1), sub);
+      }
+    }
+    // the website's own cards keep their style numbers and filters out of sight
+    static const std::set<std::string> skip = {"name", "detail", "layer", "rows", "src", "url", "label", "rgb", "a", "lrgb", "la", "w",
+                                               "r", "dash", "minz", "lminz", "labelz", "grp", "y0", "y1", "pass", "learners", "date", "mw", "pop"};
+    if (!p.contains("rows"))
+      for (const auto& [k, v] : p.items()) {
+        if (skip.count(k)) continue;
+        kv_row(k.c_str(), prop_text(v));
+      }
+    if (p.contains("url") && p["url"].is_string()) {
+      ImGui::Spacing();
+      const std::string url = p["url"].get<std::string>();
+      const bool wiki = url.find("wikipedia.org") != std::string::npos, gbif = url.find("gbif.org") != std::string::npos;
+      if (chip(lid == "x_news" ? "Read the statement" : wiki ? "Open Wikipedia" : gbif ? "See these records on GBIF" : "Open the source", false))
+        open_url(url);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", url.c_str());
+    }
+    if (p.contains("src") && p["src"].is_string()) {
+      ImGui::Spacing();
+      ImGui::PushFont(font_small_);
+      ImGui::PushStyleColor(ImGuiCol_Text, col(kFaint));
+      ImGui::TextWrapped("%s", p["src"].get<std::string>().c_str());
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
     }
     return;
   }

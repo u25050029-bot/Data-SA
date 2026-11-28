@@ -36,6 +36,7 @@ const std::vector<Def>& catalogue() {
       {"x:reea", "Renewable project applications", "grid", S::Fill, "#3ddc84", "DFFE REEA register"},
       {"x:redz", "REDZ and power corridors", "grid", S::Fill, "#ffb020", "Renewable development zones"},
       {"x:gcca", "Grid connection capacity", "grid", S::Circle, "#2aa36b", "NTCSA GCCA 2025 MW free"},
+      {"x:lsev", "Loadshedding evidence points", "grid", S::Circle, "#faaa28", "Places a published schedule names in a block (from z8)"},
       // water
       {"rivers", "Rivers", "water", S::Line, "#2f78bf", "Rivers and streams"},
       {"bodies", "Dams and lakes", "water", S::Fill, "#4fa3e8", "Dams, lakes and reservoirs"},
@@ -47,11 +48,17 @@ const std::vector<Def>& catalogue() {
       {"x:damlvl", "Dam levels this week (DWS)", "water", S::Circle, "#1e78d2", "DWS weekly dam report"},
       {"x:wsvc", "Water and sewage works", "water", S::Square, "#6baed6", "Treatment works"},
       {"x:gdcrit", "Failing sewage works (Green Drop)", "water", S::Square, "#e0302d", "Green Drop critical works"},
+      {"x:wstn", "Weather stations (NOAA)", "water", S::Circle, "#3caaff", "NOAA GHCN stations with yearly rain"},
+      {"x:dwsx", "Other DWS dam stations", "water", S::Circle, "#96a0af", "DWS stations with no weekly level"},
+      {"x:wsa", "Water report card by municipality (DWS)", "water", S::Fill, "#78c86e", "Green, Blue and No Drop 2025"},
       // hazards
       {"x:fire", "Fire history", "risk", S::Fill, "#ff7043", "Burnt area history"},
       {"x:flood", "Flood-prone land (modelled)", "risk", S::Fill, "#4fa3e8", "Modelled flood zones"},
       {"x:dolo", "Dolomite (sinkholes)", "risk", S::Fill, "#bfa07a", "Dolomite land"},
       {"x:quakes", "Earthquakes and tremors", "risk", S::Circle, "#ff7043", "Recorded seismic events"},
+      {"x:wcfire", "Fires on record (Western Cape)", "risk", S::Fill, "#f57828", "CapeNature fire history"},
+      {"x:doloinv", "Dolomite investigations done", "risk", S::Fill, "#c878e6", "CGS dolomite report areas"},
+      {"x:faults", "Major faults (Western Cape)", "risk", S::Line, "#e63c5a", "Western Cape major faults"},
       // nature
       {"x:pa", "Protected areas", "nature", S::Fill, "#3ddc84", "SAPAD protected areas"},
       {"x:cba", "Critical Biodiversity Areas", "nature", S::Fill, "#2e9e4f", "Provincial CBA maps"},
@@ -62,6 +69,7 @@ const std::vector<Def>& catalogue() {
       {"x:fepa", "Freshwater priority areas", "nature", S::Fill, "#4fa3e8", "NFEPA"},
       {"x:swsa", "Strategic water source areas", "nature", S::Fill, "#6baed6", "SWSA"},
       {"x:paexp", "Protected area expansion", "nature", S::Fill, "#8bc34a", "NPAES focus areas"},
+      {"x:gbif", "Wildlife sightings (GBIF)", "nature", S::Fill, "#f58c32", "GBIF records per 25 km cell"},
       // votes and people
       {"c:ward", "Ward winners", "vote", S::Fill, "#2e9e4f", "IEC 2026 ward winners"},
       {"c:muni", "Council control", "vote", S::Fill, "#2e9e4f", "Party that won most wards, per municipality"},
@@ -70,6 +78,8 @@ const std::vector<Def>& catalogue() {
       {"wards", "Ward outlines", "vote", S::Line, "#3d5868", "2026 ward boundaries"},
       {"munis", "Municipal borders", "vote", S::Line, "#6f8a9c", "Municipal boundaries (MDB)"},
       {"x:wvt", "Plot values x turnout", "vote", S::Fill, "#de4968", "Roll values against turnout"},
+      {"x:npe", "2024 national vote by ward", "vote", S::Fill, "#2e9e4f", "IEC 2024 national ballot on 2026 wards"},
+      {"x:mainp", "Big areas by people (main places)", "vote", S::Circle, "#ff78a0", "Stats SA main places, 2022 estimates"},
       // property
       {"parcels", "Property plots", "prop", S::Fill, "#de4968", "Cadastral plots with roll values"},
       {"c:val", "Values by municipality", "prop", S::Fill, "#de4968", "Median market value per municipality"},
@@ -81,6 +91,8 @@ const std::vector<Def>& catalogue() {
       {"x:farms", "Farm use", "land", S::Fill, "#8bc34a", "Crop and farm type"},
       {"x:mining", "Mining and prospecting rights", "land", S::Fill, "#bfa07a", "DMRE rights"},
       {"x:lu", "Cropland vs grazing by municipality", "land", S::Fill, "#8bc34a", "Land cover 2021 summary"},
+      {"x:seac", "Offshore mining concessions", "land", S::Fill, "#c88c3c", "DMPR sea concessions"},
+      {"x:tl", "Through the years (year slider)", "land", S::Circle, "#aa7850", "Power stations, solar and wind, old borders, 1950 to 2030"},
       // places
       {"x:crime", "Crime by police precinct", "places", S::Fill, "#e0302d", "SAPS crime stats"},
       {"x:mastx", "Cell masts (exact positions)", "places", S::Diamond, "#35d0f0", "Mast positions"},
@@ -89,6 +101,11 @@ const std::vector<Def>& catalogue() {
       {"x:fibre", "Fibre routes (Cape Town, Limpopo)", "places", S::Line, "#35d0f0", "Fibre routes"},
       {"x:fibre2", "Home fibre by suburb", "places", S::Fill, "#35d0f0", "Fibre coverage by suburb"},
       {"x:wifi", "Free public Wi-Fi (Western Cape)", "places", S::Circle, "#35d0f0", "Public Wi-Fi sites"},
+      {"x:schools", "Schools: matric results and learners", "places", S::Circle, "#2369d7", "DBE masterlist 2025, NSC 2019 to 2025"},
+      {"x:news", "Government news by place", "places", S::Circle, "#b45ac8", "gov.za statements pinned to places"},
+      {"x:rec", "Records: wettest, hottest, biggest", "places", S::Circle, "#f5be28", "South African records from the map's data"},
+      {"x:wiki", "Wikidata places and landmarks", "places", S::Circle, "#5aaa78", "Wikidata places (CC0)"},
+      {"x:poia", "Place outlines (schools, mines, parks...)", "places", S::Fill, "#ffb43c", "OSM outlines from z11"},
       // travel
       {"x:live", "Live planes", "move", S::Plane, "#e3eef3", "ADS-B positions"},
       {"x:ev", "EV chargers", "move", S::Square, "#3ddc84", "Open Charge Map"},
@@ -97,6 +114,14 @@ const std::vector<Def>& catalogue() {
       {"x:air", "Airports", "move", S::Plane, "#9fb3c8", "OurAirports"},
       {"x:flights", "Flight routes", "move", S::Line, "#9fb3c8", "OpenSky routes 2019-21"},
       {"x:ships", "Ships and ports", "move", S::Fill, "#4fa3e8", "World Bank ship density and ports"},
+      {"x:aviat", "Runways and radio beacons", "move", S::Plane, "#a078ff", "OurAirports runways and navaids"},
+      {"x:marine", "Shipping lanes and harbour works", "move", S::Line, "#2896e6", "Main lanes, piers and breakwaters"},
+      {"x:tsite", "Traffic count sites", "move", S::Circle, "#3cc8a0", "SANRAL, Cape Town and freight count sites"},
+      {"x:rail", "Railways", "move", S::Line, "#e66e2d", "Main and branch lines (OSM)"},
+      {"x:fcor", "Freight corridors and truck stops", "move", S::Line, "#ff468c", "Corridors, coal haul roads, truck stops"},
+      {"x:hubs", "Logistics hubs (ports, borders, depots, silos)", "move", S::Circle, "#288cf0", "Ports, border posts, depots and silos"},
+      {"x:pipe", "Fuel and gas pipelines", "move", S::Line, "#b95ff0", "Pipelines and the gas corridor"},
+      {"x:trule", "Truck limits (no trucks, weight, height)", "move", S::Line, "#eb3232", "Road truck rules from z10"},
       // base map
       {"streets", "Roads", "base", S::Line, "#5b4630", "Roads"},
       {"relief", "Terrain", "base", S::Fill, "#6f8a9c", "Hillshade"},
@@ -123,6 +148,36 @@ const std::vector<Topic>& topics() {
       {"risk", "", "Hazards", "0", {"x:flood", "x:fire", "x:dolo", "x:quakes"}, "Floods, fires, sinkholes and quakes."},
   };
   return t;
+}
+
+const std::vector<LayerOption>& layer_options() {
+  using K = LayerOption::Kind;
+  static const std::vector<LayerOption> o = {
+      {K::Filter, "x:wstn", "Weather stations", {{"act", "Reporting since 2020"}, {"all", "All, incl. historic"}}, "act"},
+      {K::Filter, "x:wcfire", "Western Cape fires", {{"all", "All years"}, {"2000", "2000 on"}, {"2015", "2015 on"}}, "all"},
+      {K::Filter, "x:schools", "Schools", {{"all", "All"}, {"nsc", "With matric"}, {"nofee", "No-fee"}, {"indep", "Independent"}}, "all"},
+      {K::Filter, "x:wiki", "Wikidata places",
+       {{"all", "All"}, {"settle", "Towns and suburbs"}, {"history", "History and heritage"}, {"leisure", "Leisure and stay"},
+        {"service", "Schools, clinics, works"}, {"nature", "Hills, rivers, nature"}},
+       "all"},
+      {K::Colour, "x:gbif", "Wildlife sightings", {{"rec", "All records"}, {"thr", "Threatened species"}}, "rec"},
+      {K::Colour, "x:npe", "2024 national vote", {{"win", "Winner"}, {"chg", "Changed by 2026"}, {"turn", "Turnout"}}, "win"},
+      {K::Colour, "x:wvt", "Values \xc3\x97 turnout", {{"all", "All wards"}, {"lh", "Lowest values, highest turnout"}}, "all"},
+      {K::Set, "x:tl", "Through the years \xc2\xb7 show", {{"p", "Power stations"}, {"r", "Solar and wind"}, {"x", "Old borders"}}, "px"},
+  };
+  return o;
+}
+
+const LayerOption* option_for(const std::string& id) {
+  for (const auto& o : layer_options())
+    if (id == o.layer) return &o;
+  return nullptr;
+}
+
+std::string State::opt(const std::string& id) const {
+  if (auto it = opts.find(id); it != opts.end()) return it->second;
+  const auto* o = option_for(id);
+  return o ? o->def : "";
 }
 
 const Def* find(const std::string& id) {
@@ -344,6 +399,8 @@ MapStyle map_style(const State& s) {
   m.subs = s.shows("subs");
   m.plants = s.shows("plants");
   m.names = s.names;
+  m.provinces = s.provinces;
+  m.street_names = s.street_names;
   m.roads = s.roads;
   m.pois = s.landmarks;
   m.buildings = s.buildings;
@@ -369,6 +426,9 @@ MapStyle map_style(const State& s) {
     e.swatch = d->swatch;
     e.rgba = style::hex(d->colour).packed();
     if (id == "wards") e.mode = Extra::Outline;
+    e.option = option_for(id);
+    if (e.option) e.opt = s.opt(id);
+    if (id == "x:tl") e.year = s.year;
     m.extra.push_back(e);
   }
   return m;

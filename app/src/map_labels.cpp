@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mesh.hpp"
+
 namespace gsa::map_labels {
 
 using style::Topic;
@@ -193,7 +195,7 @@ void base(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const 
       engine.add(std::move(c));
     }
   }
-  if (const auto* l = t.tile->layer("road"); l && ms.roads && ms.names && zoom >= 13.3 && !overview) {
+  if (const auto* l = t.tile->layer("road"); l && ms.roads && ms.names && ms.street_names && zoom >= 13.3 && !overview) {
     const text::Rect owner = owner_rect(t);
     int fi = 0;
     for (const auto& f : l->features) {
@@ -229,6 +231,46 @@ void base(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const 
   }
 }
 
+// Labels of website layers that the website names on the map (TextLayer): main places, records,
+// beacons, schools, Wikidata places and freight points, each from the website's zoom.
+void web(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const Fonts& fonts, text::Engine& engine) {
+  if (!ms.names) return;
+  const uint32_t halo = style::hex("#070d12", 0.96f).packed();
+  for (const auto& e : ms.extra) {
+    double base_minz = -1;
+    if (e.layer == "x_mainp") base_minz = 6;
+    else if (e.layer == "x_rec") base_minz = 5.5;
+    else if (e.layer == "x_aviat") base_minz = 10;
+    else if (e.layer == "x_schools") base_minz = 12;
+    else if (e.layer == "x_wiki") base_minz = 11;
+    else if (e.layer == "x_hubs" || e.layer == "x_fcor" || e.layer == "x_pipe") base_minz = 10;
+    if (base_minz < 0 || zoom < base_minz - 0.7) continue;
+    const auto* l = t.tile->layer(e.layer);
+    if (!l) continue;
+    for (const auto& f : l->features) {
+      if (f.type != mvt::GeomType::Point || f.parts.empty() || f.parts[0].empty()) continue;
+      const auto& p = f.parts[0][0];
+      if (!owns(p) || !mesh::web_pass(e, f)) continue;
+      double minz = std::max(base_minz, f.num("minz").value_or(0));
+      if (e.layer == "x_schools" && !f.num("pass")) minz = 14;
+      if (e.layer == "x_wiki" && f.num("r").value_or(0) < 3.5) minz = 13;
+      const float op = fade(zoom, minz);
+      if (op <= 0) continue;
+      text::PointLabel c;
+      c.text = f.str("label");
+      if (c.text.empty()) c.text = e.layer == "x_wiki" ? f.str("name") : std::string();
+      if (c.text.empty()) continue;
+      c.key = "w:" + e.layer + ":" + c.text;
+      at(t, p.x, p.y, c.x, c.y);
+      c.y -= float(f.num("r").value_or(4)) + 9.0f;
+      c.style = {e.layer == "x_rec" ? fonts.medium : fonts.regular, e.layer == "x_rec" ? 11.5f : 11.0f, style::hex("#c9d6de").packed(), halo, 1.6f, 0};
+      c.priority = kLine - 10;
+      c.opacity = op;
+      engine.add(std::move(c));
+    }
+  }
+}
+
 }  // namespace
 
 const mvt::Feature& FeatureRef::feature() const { return tile->layer(layer)->features.at(index); }
@@ -238,6 +280,7 @@ void collect(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, con
   if (t.pack == "admin" && ms.names) admin(t, zoom, fonts, engine);
   if (t.pack == "grid") grid(t, ms, zoom, fonts, engine);
   if (t.pack == "base") base(t, ms, zoom, fonts, engine);
+  if (t.pack.rfind("web-", 0) == 0) web(t, ms, zoom, fonts, engine);
 }
 
 }  // namespace gsa::map_labels

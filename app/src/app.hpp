@@ -109,6 +109,8 @@ class App {
                  const std::string& sub, const std::string& data_line);
   void fn_strip(const std::vector<std::string>& codes);
   void kv_row(const char* k, const std::string& v);
+  void kv_wrap(const char* k, const std::string& v, bool part = false);
+  static void open_url(const std::string& url);  // https links only, in the system browser
   bool close_button();
   // panels
   void ui_panel_find();
@@ -353,6 +355,55 @@ class App {
   std::optional<double> zoom_goal_;  // wheel zoom glides here
   double zoom_ax_ = 0, zoom_ay_ = 0;  // ... around this screen point
   double fling_vx_ = 0, fling_vy_ = 0, fling_t_ = 0;  // glide after a flick, px/s
+
+  // ---- website v71 to v93 (app_windows.cpp): docking and floating windows, quick map toggles,
+  // fact of the day, records, SA as 100 people, the year slider and the layers' own controls
+  nlohmann::json extras_;  // /v1/data/extras: facts, SA as 100 people, records, timeline, news by municipality
+  JsonFuture extras_req_;
+  int fact_i_ = -1;
+  bool fact_hidden_ = false, quick_open_ = false, p100_open_ = false, records_open_ = false;
+  bool year_play_ = false;
+  double year_next_ = 0;
+  struct WinRect {
+    bool on = false;
+    float x = 0, y = 0, w = 0, h = 0;
+  };
+  struct Layout {
+    std::string rail = "left", side = "left";  // rail: left right top bottom; panel: left right float
+    WinRect side_f, search, layers, find;      // the floating panel and the windows split off it
+  } layout_;
+  bool find_float_open_ = false;
+  struct PopWin {
+    Kept k;
+    WinRect r;
+    int id = 0;
+  };
+  std::vector<PopWin> pops_;  // cards popped out into their own windows (POP)
+  int pop_seq_ = 0;
+  std::string focus_win_;  // Ctrl+`: the window with the focus ring
+  double focus_until_ = 0;
+  bool dock_menu_ = false;
+  std::optional<std::pair<double, double>> pick_at_;  // PICK lon,lat (scripts): open what is drawn there once tiles load
+  void ui_fact();
+  void ui_quick(float x, float y);
+  void ui_year_bar();
+  void ui_layer_extras(const layers::Def& d, float rw);
+  void ui_windows();
+  void ui_dock_menu();
+  bool ui_results();  // search hits and command suggestions while typing; false when there are none
+  bool float_frame(const char* id, const char* title, WinRect& r, bool* dock, bool* close);
+  bool layout_command(const std::string& code, const std::string& arg);
+  void pop_current();
+  int tile_windows();
+  nlohmann::json layout_json() const;
+  void layout_from(const nlohmann::json& j);
+  void cycle_focus();
+  void poll_extras();
+  float rail_h() const;  // the rail's height when docked to the top or bottom, else 0
+  float free_left() const;
+  float free_right() const;
+  float free_top() const;
+  float free_bottom() const;
 };
 
 }  // namespace gsa

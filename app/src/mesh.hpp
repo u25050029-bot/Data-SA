@@ -45,5 +45,12 @@ void labels(const mvt::Tile& tile, double tile_ox, double tile_oy, double tile_s
 void add_polygon(const mvt::Feature& f, uint32_t rgba, std::vector<Vertex>& out);
 void add_line(const mvt::Ring& r, float half_width_px, uint32_t rgba, float minz, bool dashed, std::vector<Vertex>& out);
 void add_square(float x, float y, float half_px, uint32_t rgba, float minz, std::vector<Vertex>& out);
+void add_disc(float x, float y, float radius_px, uint32_t rgba, float minz, std::vector<Vertex>& out);
+
+// Layers built with the website's own styling carry an `rgb` per feature (tools/webpack/web_more.py).
+// Whether such a feature shows with the layer's option and the year slider as they are.
+bool web_pass(const layers::Extra& e, const mvt::Feature& f);
+// Its colour (0xRRGGBB) for the layer's option.
+uint32_t web_rgb(const layers::Extra& e, const mvt::Feature& f);
 
 }  // namespace gsa::mesh

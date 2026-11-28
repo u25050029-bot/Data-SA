@@ -11,7 +11,7 @@
 
 using namespace gsa;
 
-TEST_CASE("catalogue matches the website: 71 layers in nine groups, 5 base toggles, ten topics") {
+TEST_CASE("catalogue matches the website v89: 96 layers in nine groups, 5 base toggles, ten topics") {
   int n = 0;
   std::set<std::string> ids;
   for (const auto& d : layers::catalogue()) {
@@ -21,8 +21,8 @@ TEST_CASE("catalogue matches the website: 71 layers in nine groups, 5 base toggl
       CHECK(layers::group(d.group) != nullptr);
     }
   }
-  CHECK(n == 71);
-  CHECK(layers::catalogue().size() == 76);
+  CHECK(n == 96);
+  CHECK(layers::catalogue().size() == 101);
   CHECK(layers::groups().size() == 9);
   CHECK(layers::topics().size() == 10);
   for (const auto& t : layers::topics())

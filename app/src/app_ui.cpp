@@ -69,6 +69,8 @@ void App::ui() {
   ui_filter_strip();
   ui_controls();
   ui_status();
+  ui_year_bar();
+  ui_windows();
   if (catalogue_open_) ui_catalogue();
   if (!hover_name_.empty() && !dragging_ && opt_.screenshot.empty()) {
     ImGui::SetNextWindowBgAlpha(0.96f);
@@ -82,18 +84,24 @@ void App::ui() {
 // ------------------------------------------------------------------ rail
 
 void App::ui_rail() {
-  const float h = float(cam_.h) - kStatusH;
-  ImGui::SetNextWindowPos(ImVec2(0, 0));
-  ImGui::SetNextWindowSize(ImVec2(kRailW, h));
+  // the rail docks to any edge (the website's DOCK rail left|right|top|bottom)
+  const float H = float(cam_.h) - kStatusH, W = float(cam_.w);
+  const bool horiz = layout_.rail == "top" || layout_.rail == "bottom";
+  const float rx = layout_.rail == "right" ? W - kRailW : 0, ry = layout_.rail == "bottom" ? H - rail_h() : 0;
+  const float h = horiz ? rail_h() : H;
+  ImGui::SetNextWindowPos(ImVec2(rx, ry));
+  ImGui::SetNextWindowSize(ImVec2(horiz ? W : kRailW, h));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel));
   ImGui::Begin("##rail", nullptr, kFixed);
   auto* dl = ImGui::GetWindowDrawList();
-  dl->AddLine(ImVec2(kRailW - 0.5f, 0), ImVec2(kRailW - 0.5f, h), u32(kLine));
+  if (horiz) dl->AddLine(ImVec2(0, layout_.rail == "top" ? h - 0.5f : ry + 0.5f), ImVec2(W, layout_.rail == "top" ? h - 0.5f : ry + 0.5f), u32(kLine));
+  else dl->AddLine(ImVec2(layout_.rail == "right" ? rx + 0.5f : kRailW - 0.5f, 0), ImVec2(layout_.rail == "right" ? rx + 0.5f : kRailW - 0.5f, h), u32(kLine));
   // logo
-  dl->AddRect(ImVec2(12, 10), ImVec2(48, 46), u32(kAccent), 7, 0, 1.5f);
+  const float lx = horiz ? 8 : rx + 12, ly = horiz ? ry + 8 : 10, lsz = horiz ? 36 : 36;
+  dl->AddRect(ImVec2(lx, ly), ImVec2(lx + lsz, ly + lsz), u32(kAccent), 7, 0, 1.5f);
   const ImVec2 ls = font_head_->CalcTextSizeA(13, FLT_MAX, 0, "SA");
-  dl->AddText(font_head_, 13, ImVec2(30 - ls.x / 2, 28 - ls.y / 2), u32(kAccent), "SA");
+  dl->AddText(font_head_, 13, ImVec2(lx + lsz / 2 - ls.x / 2, ly + lsz / 2 - ls.y / 2), u32(kAccent), "SA");
 
   struct Item {
     icons::Id icon;
@@ -135,37 +143,54 @@ void App::ui_rail() {
       panel(icons::Id::Chart, "ANALYSE", Panel::Analyse, "Analyse an area (F9)"),
   };
   std::vector<Item> bottom = {
+      Item{icons::Id::Windows, "DOCK", [this] { return dock_menu_; }, [this] { dock_menu_ = !dock_menu_; },
+           "Window layout: dock the bar and panel, float windows, saved pages (DOCK)"},
       panel(icons::Id::Keyboard, "KEYS", Panel::Keys, "Keys and commands (?)"),
       Item{icons::Id::Moon, "THEME", [] { return false; }, [this] { toast("Light and terminal themes come with the base map (milestone E)"); },
            "Theme"},
   };
   const float n = float(top.size() + mid.size() + bottom.size());
-  const float ih = std::clamp((h - 64 - 24) / n, 34.0f, 44.0f);
+  // vertical: items stack down the rail; horizontal (top or bottom): they run along the bar
+  const float ih = horiz ? std::clamp((W - 60 - 24) / n, 40.0f, 58.0f) : std::clamp((h - 64 - 24) / n, 34.0f, 44.0f);
   auto draw_items = [&](std::vector<Item>& items, float y) {
     for (auto& it : items) {
-      ImGui::SetCursorPos(ImVec2(4, y));
+      const ImVec2 a = horiz ? ImVec2(y, ry + 3) : ImVec2(rx + 4, y);
+      const ImVec2 sz = horiz ? ImVec2(ih - 2, h - 6) : ImVec2(52, ih - 2);
+      ImGui::SetCursorScreenPos(a);
       ImGui::PushID(it.label);
-      const bool click = ImGui::InvisibleButton("##r", ImVec2(52, ih - 2));
+      const bool click = ImGui::InvisibleButton("##r", sz);
       const bool hov = ImGui::IsItemHovered();
       const bool act = it.active();
       ImGui::PopID();
-      const ImVec2 a(4, y), b(56, y + ih - 2);
+      const ImVec2 b(a.x + sz.x, a.y + sz.y);
       if (act || hov) dl->AddRectFilled(a, b, u32(kHover), 6);
-      if (act) dl->AddRectFilled(ImVec2(0, y + 6), ImVec2(2.5f, y + ih - 8), u32(kAccent));
+      if (act) {
+        if (horiz) dl->AddRectFilled(ImVec2(a.x + 6, layout_.rail == "top" ? ry + h - 2.5f : ry), ImVec2(b.x - 6, layout_.rail == "top" ? ry + h : ry + 2.5f), u32(kAccent));
+        else if (layout_.rail == "right") dl->AddRectFilled(ImVec2(W - 2.5f, y + 6), ImVec2(W, y + ih - 8), u32(kAccent));
+        else dl->AddRectFilled(ImVec2(0, y + 6), ImVec2(2.5f, y + ih - 8), u32(kAccent));
+      }
       const ImU32 c = act ? u32(kAccent) : hov ? u32(kInk) : u32(kMuted);
-      icons::draw(dl, it.icon, ImVec2(30, y + ih * 0.38f), ih * 0.42f, c, 1.5f);
+      const float cx = a.x + sz.x / 2, isz = horiz ? 17.0f : ih * 0.42f;
+      icons::draw(dl, it.icon, ImVec2(cx, a.y + sz.y * 0.38f), isz, c, 1.5f);
       const ImVec2 ts = font_mono_->CalcTextSizeA(9, FLT_MAX, 0, it.label);
-      dl->AddText(font_mono_, 9, ImVec2(30 - ts.x / 2, y + ih * 0.66f), c, it.label);
+      dl->AddText(font_mono_, 9, ImVec2(cx - ts.x / 2, a.y + sz.y * 0.66f), c, it.label);
       if (hov) ImGui::SetTooltip("%s", it.tip);
       if (click) it.act();
       y += ih;
     }
     return y;
   };
-  float y = draw_items(top, 58);
-  dl->AddLine(ImVec2(14, y + 4), ImVec2(46, y + 4), u32(kLine));
-  y = draw_items(mid, y + 8);
-  draw_items(bottom, std::max(y + 4, h - ih * float(bottom.size()) - 6));
+  if (horiz) {
+    float x = draw_items(top, 56);
+    dl->AddLine(ImVec2(x + 3, ry + 12), ImVec2(x + 3, ry + h - 12), u32(kLine));
+    x = draw_items(mid, x + 6);
+    draw_items(bottom, std::max(x + 4, W - ih * float(bottom.size()) - 6));
+  } else {
+    float y = draw_items(top, 58);
+    dl->AddLine(ImVec2(rx + 14, y + 4), ImVec2(rx + 46, y + 4), u32(kLine));
+    y = draw_items(mid, y + 8);
+    draw_items(bottom, std::max(y + 4, h - ih * float(bottom.size()) - 6));
+  }
   block_window();
   ImGui::End();
   ImGui::PopStyleColor();
@@ -175,61 +200,98 @@ void App::ui_rail() {
 // ------------------------------------------------------------------ sidebar
 
 void App::ui_side() {
-  const float h = float(cam_.h) - kStatusH;
+  // where the panel sits: left or right of the map (beside the rail), or floating (DOCK panel ...)
+  const float H = float(cam_.h) - kStatusH, W = float(cam_.w);
+  const bool right = layout_.side == "right", floating = layout_.side == "float";
+  const float top = free_top(), h = floating ? 0.0f : H - top - (layout_.rail == "bottom" ? rail_h() : 0.0f);
+  const float rail_l = layout_.rail == "left" ? kRailW : 0.0f, rail_r = layout_.rail == "right" ? kRailW : 0.0f;
   if (!side_open_) {
-    ImGui::SetNextWindowPos(ImVec2(kRailW, h / 2 - 22));
+    const float tx = right ? W - rail_r - 16 : rail_l;
+    ImGui::SetNextWindowPos(ImVec2(tx, top + (H - top) / 2 - 22));
     ImGui::SetNextWindowSize(ImVec2(16, 44));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::Begin("##sidetab", nullptr, kFixed);
     if (ImGui::InvisibleButton("##open", ImVec2(16, 44))) side_open_ = true;
-    icons::draw(ImGui::GetWindowDrawList(), icons::Id::ChevronRight, ImVec2(kRailW + 8, h / 2), 14,
+    icons::draw(ImGui::GetWindowDrawList(), right ? icons::Id::ChevronLeft : icons::Id::ChevronRight, ImVec2(tx + 8, top + (H - top) / 2), 14,
                 ImGui::IsItemHovered() ? u32(kInk) : u32(kMuted));
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the sidebar ( [ )");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the panel ( [ )");
     block_window();
     ImGui::End();
     ImGui::PopStyleVar();
     return;
   }
-  const float x = kRailW, w = side_w();
-  ImGui::SetNextWindowPos(ImVec2(x, 0));
-  ImGui::SetNextWindowSize(ImVec2(w, h));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel, 0.97f));
-  ImGui::Begin("##side", nullptr, kFixed | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  float x, y, w, sh;
+  if (floating) {
+    bool close = false;
+    auto& r = layout_.side_f;
+    if (r.w <= 0) r = WinRect{true, free_left() + 40, top + 40, side_w(), H - top - 100};
+    r.on = true;
+    float_frame("##side", "PANEL", r, nullptr, &close);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    x = p.x;
+    y = p.y;
+    w = r.w;
+    sh = r.h - 26;
+    if (close) side_open_ = false;
+  } else {
+    w = side_w();
+    x = right ? W - rail_r - w : rail_l;
+    y = top;
+    sh = h;
+    ImGui::SetNextWindowPos(ImVec2(x, y));
+    ImGui::SetNextWindowSize(ImVec2(w, sh));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel, 0.97f));
+    const bool ring = focus_win_ == "##side" && glfwGetTime() < focus_until_;
+    ImGui::Begin("##side", nullptr, kFixed | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (ring) ImGui::GetWindowDrawList()->AddRect(ImVec2(x + 1, y + 1), ImVec2(x + w - 1, y + sh - 1), u32(kAccent), 0, 0, 2);
+    block_window();
+  }
   auto* dl = ImGui::GetWindowDrawList();
-  dl->AddLine(ImVec2(x + w - 0.5f, 0), ImVec2(x + w - 0.5f, h), u32(kLine));
-  block_window();
-  const float search_h = 79;
+  if (!floating) {
+    const float ex = right ? x + 0.5f : x + w - 0.5f;
+    dl->AddLine(ImVec2(ex, y), ImVec2(ex, y + sh), u32(kLine));
+  }
+  const bool with_search = !layout_.search.on, with_dock = !layout_.layers.on;
+  const float search_h = with_search ? 79 : 0;
   // the On the map dock folds to its header while a panel needs the height (short windows), or
   // whenever the user folds it
   if (panel_ != dock_panel_) {
     dock_panel_ = panel_;
     dock_force_open_ = false;
   }
-  const bool auto_fold = panel_ != Panel::None && h < 860 && panel_ != Panel::Filter;
+  const bool auto_fold = panel_ != Panel::None && sh < 860 && panel_ != Panel::Filter;
   dock_folded_now_ = dock_fold_ || (auto_fold && !dock_force_open_);
   // open: tall enough for the rows on the map (header, tabs and base row are 132 px), at most 42% of the window
-  const float dock_max = std::clamp(h * (h < 860 ? 0.36f : 0.42f), 230.0f, 330.0f);
-  const float dock_h = dock_folded_now_ ? 40.0f : std::clamp(132.0f + dock_rows_used_ + 8.0f, std::min(190.0f, dock_max), dock_max);
-  ui_search(x, 0, w);
-  dl->AddLine(ImVec2(x, search_h), ImVec2(x + w, search_h), u32(kLine));
-  ui_main(x, search_h + 1, w, h - search_h - dock_h - 1);
-  dl->AddLine(ImVec2(x, h - dock_h), ImVec2(x + w, h - dock_h), u32(kLine));
-  ui_dock(x, h - dock_h, w, dock_h);
+  const float dock_max = std::clamp(sh * (sh < 860 ? 0.36f : 0.42f), 230.0f, 330.0f);
+  const float dock_h = !with_dock ? 0.0f
+                       : dock_folded_now_ ? 40.0f
+                                          : std::clamp(132.0f + dock_rows_used_ + 8.0f, std::min(190.0f, dock_max), dock_max);
+  if (with_search) {
+    ui_search(x, y, w);
+    dl->AddLine(ImVec2(x, y + search_h), ImVec2(x + w, y + search_h), u32(kLine));
+  }
+  ui_main(x, y + search_h + (with_search ? 1 : 0), w, sh - search_h - dock_h - 1);
+  if (with_dock) {
+    dl->AddLine(ImVec2(x, y + sh - dock_h), ImVec2(x + w, y + sh - dock_h), u32(kLine));
+    ui_dock(x, y + sh - dock_h, w, dock_h);
+  }
   ImGui::End();
+  if (floating) return;
   ImGui::PopStyleColor();
   ImGui::PopStyleVar();
 
-  // the tab that hides the sidebar, on its edge
-  ImGui::SetNextWindowPos(ImVec2(x + w, h / 2 - 22));
+  // the tab that hides the panel, on its edge
+  const float tx = right ? x - 14 : x + w;
+  ImGui::SetNextWindowPos(ImVec2(tx, y + sh / 2 - 22));
   ImGui::SetNextWindowSize(ImVec2(14, 44));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel));
   ImGui::Begin("##sidetab", nullptr, kFixed);
   if (ImGui::InvisibleButton("##close", ImVec2(14, 44))) side_open_ = false;
-  icons::draw(ImGui::GetWindowDrawList(), icons::Id::ChevronLeft, ImVec2(x + w + 7, h / 2), 12,
+  icons::draw(ImGui::GetWindowDrawList(), right ? icons::Id::ChevronRight : icons::Id::ChevronLeft, ImVec2(tx + 7, y + sh / 2), 12,
               ImGui::IsItemHovered() ? u32(kInk) : u32(kMuted));
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hide the sidebar ( [ )");
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hide the panel ( [ )");
   block_window();
   ImGui::End();
   ImGui::PopStyleColor();
@@ -297,10 +359,9 @@ void App::ui_search(float x, float y, float w) {
   }
 }
 
-void App::ui_main(float x, float y, float w, float h) {
-  ImGui::SetCursorScreenPos(ImVec2(x, y));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 12));
-  ImGui::BeginChild("##main", ImVec2(w - 1, h), ImGuiChildFlags_AlwaysUseWindowPadding);
+// Search hits, the tasks that fit the words and command suggestions while typing. False when there
+// is nothing to show (the panel then shows its card or panel).
+bool App::ui_results() {
   const std::string q = query_;
   const auto parsed = commands::parse(q);
   // an all-capitals first word that starts a command code shows the command list
@@ -382,6 +443,17 @@ void App::ui_main(float x, float y, float w, float h) {
       dl->AddText(font_small_, 12, ImVec2(p.x + ts.x + 18, p.y + 20), u32(kMuted), hit.detail.c_str());
       ImGui::PopID();
     }
+  } else {
+    return false;
+  }
+  return true;
+}
+
+void App::ui_main(float x, float y, float w, float h) {
+  ImGui::SetCursorScreenPos(ImVec2(x, y));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 12));
+  ImGui::BeginChild("##main", ImVec2(w - 1, h), ImGuiChildFlags_AlwaysUseWindowPadding);
+  if (!layout_.search.on && ui_results()) {
   } else if (panel_ != Panel::None) {
     switch (panel_) {
       case Panel::Find: ui_panel_find(); break;
@@ -472,6 +544,7 @@ void App::ui_main(float x, float y, float w, float h) {
       case Panel::None: break;
     }
   } else {
+    if (!layout_.search.on) ui_fact();
     if (!kept_.empty()) ui_kept();
     Card& c = cards_.back();
     switch (c.kind) {
@@ -652,6 +725,8 @@ void App::ui_dock(float x, float y, float w, float h) {
         ImGui::Unindent(8);
       }
     }
+    // the website's own filter chips and legend for its newer layers
+    if (on && have && !hidden) ui_layer_extras(*d, rw);
     ImGui::PopID();
   }
   dock_rows_used_ = group_tab_ == "on" ? ImGui::GetCursorPosY() : 1e4f;  // the dock shrinks to what it lists
@@ -750,7 +825,7 @@ void App::ui_catalogue() {
 
 void App::ui_crumb() {
   // where the centre of the map is: South Africa > province > municipality
-  const double cx = side_width() + (cam_.w - side_width()) / 2, cy = (cam_.h - kStatusH) / 2;
+  const double cx = (free_left() + free_right()) / 2, cy = (cam_.h - kStatusH) / 2;
   double wx, wy;
   cam_.to_world(cx, cy, wx, wy);
   std::string prov;
@@ -761,22 +836,22 @@ void App::ui_crumb() {
   std::string text;
   for (size_t i = 0; i < parts.size(); ++i) text += (i ? "  \xe2\x80\xba  " : "") + parts[i];
   const ImVec2 ts = font_mono_->CalcTextSizeA(12, FLT_MAX, 0, text.c_str());
-  const float w = ts.x + 30, x = float(cx) - w / 2;
-  ImGui::SetNextWindowPos(ImVec2(x, 12));
+  const float w = ts.x + 30, x = float(cx) - w / 2, y = free_top() + 12;
+  ImGui::SetNextWindowPos(ImVec2(x, y));
   ImGui::SetNextWindowSize(ImVec2(w, 28));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
   ImGui::Begin("##crumb", nullptr, kFixed | ImGuiWindowFlags_NoInputs);
   auto* dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(ImVec2(x, 12), ImVec2(x + w, 40), u32(kPanel, 0.94f), 14);
-  dl->AddRect(ImVec2(x, 12), ImVec2(x + w, 40), u32(kLine), 14);
+  dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + 28), u32(kPanel, 0.94f), 14);
+  dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + 28), u32(kLine), 14);
   float tx = x + 15;
   for (size_t i = 0; i < parts.size(); ++i) {
     if (i) {
-      dl->AddText(font_mono_, 12, ImVec2(tx, 19), u32(kFaint), "  \xe2\x80\xba  ");
+      dl->AddText(font_mono_, 12, ImVec2(tx, y + 7), u32(kFaint), "  \xe2\x80\xba  ");
       tx += font_mono_->CalcTextSizeA(12, FLT_MAX, 0, "  \xe2\x80\xba  ").x;
     }
-    dl->AddText(font_mono_, 12, ImVec2(tx, 19), i + 1 == parts.size() ? u32(kInk) : u32(kMuted), parts[i].c_str());
+    dl->AddText(font_mono_, 12, ImVec2(tx, y + 7), i + 1 == parts.size() ? u32(kInk) : u32(kMuted), parts[i].c_str());
     tx += font_mono_->CalcTextSizeA(12, FLT_MAX, 0, parts[i].c_str()).x;
   }
   block_window();
@@ -786,10 +861,10 @@ void App::ui_crumb() {
 }
 
 void App::ui_controls() {
-  const float s = 36, x = float(cam_.w) - s - 12;
+  const float s = 36, x = free_right() - s - 12;
   float y = float(cam_.h) - kStatusH - 14 - s;
-  ImGui::SetNextWindowPos(ImVec2(x, y - 3 * s - 14));
-  ImGui::SetNextWindowSize(ImVec2(s, 4 * s + 14));
+  ImGui::SetNextWindowPos(ImVec2(x, y - 4 * s - 22));
+  ImGui::SetNextWindowSize(ImVec2(s, 5 * s + 22));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
   ImGui::Begin("##ctrls", nullptr, kFixed);
@@ -811,6 +886,8 @@ void App::ui_controls() {
     return click && enabled;
   };
   const float y0 = y - 3 * s - 14;
+  if (button("##maptg", y0 - s - 8, icons::Id::Layers, nullptr, "Map layers: quick on and off", true)) quick_open_ = !quick_open_;
+  if (quick_open_) dl->AddRect(ImVec2(x, y0 - s - 8), ImVec2(x + s, y0 - 8), u32(kAccent), 4, 0, 1.5f);
   if (button("##3d", y0, icons::Id::Cube, cam_.pitch > 1 ? "2D" : "3D", "Tilt the map (3D); Ctrl+drag to tilt by hand", true))
     pitch_target_ = cam_.pitch > 1 ? 0 : 50;
   if (button("##zi", y0 + s + 14, icons::Id::Plus, nullptr, "Zoom in (+)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::min(16.0, cam_.zoom + 1)};
@@ -820,6 +897,7 @@ void App::ui_controls() {
   ImGui::End();
   ImGui::PopStyleColor();
   ImGui::PopStyleVar();
+  if (quick_open_) ui_quick(x, y0 - s - 8);
 }
 
 void App::ui_status() {
@@ -966,8 +1044,8 @@ void App::ui_measure() {
   if (!ll.empty() || measuring_) {
     const std::string t = measure_done_ ? measure::summary(measure_mode_, ll) : measure::hint(measure_mode_, ll.size());
     const ImVec2 ts = (measure_done_ ? font_head_ : font_small_)->CalcTextSizeA(measure_done_ ? 15.0f : 13.0f, FLT_MAX, 0, t.c_str());
-    const float cx = side_width() + (float(cam_.w) - side_width()) / 2;
-    const ImVec2 a(cx - ts.x / 2 - 14, 58), b(cx + ts.x / 2 + 14, 58 + ts.y + 14);
+    const float cx = (free_left() + free_right()) / 2;
+    const ImVec2 a(cx - ts.x / 2 - 14, free_top() + 58), b(cx + ts.x / 2 + 14, free_top() + 58 + ts.y + 14);
     dl->AddRectFilled(a, b, u32(kPanel, 0.95f), 8);
     dl->AddRect(a, b, u32(kLine), 8);
     dl->AddText(measure_done_ ? font_head_ : font_small_, measure_done_ ? 15.0f : 13.0f, ImVec2(a.x + 14, a.y + 7),
@@ -978,7 +1056,7 @@ void App::ui_measure() {
 void App::ui_toast() {
   if (toast_.empty() || glfwGetTime() >= toast_until_) return;
   const ImVec2 ts = ImGui::CalcTextSize(toast_.c_str());
-  const float cx = side_width() + (float(cam_.w) - side_width()) / 2;
+  const float cx = (free_left() + free_right()) / 2;
   ImGui::SetNextWindowPos(ImVec2(cx - ts.x / 2 - 14, float(cam_.h) - kStatusH - 60));
   ImGui::SetNextWindowSize(ImVec2(ts.x + 28, 34));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6);

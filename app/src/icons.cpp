@@ -176,6 +176,12 @@ void draw(ImDrawList* dl, Id id, ImVec2 centre, float size, ImU32 colour, float 
       g.poly({4, 7.5f, 12, 12, 20, 7.5f}, false);
       g.line(12, 12, 12, 21);
       break;
+    case Id::Windows:  // two overlapping windows: the layout menu
+      g.poly({3, 8, 15, 8, 15, 19, 3, 19}, true);
+      g.poly({9, 4, 21, 4, 21, 15}, false);
+      g.line(9, 4, 9, 8);
+      g.line(21, 15, 15, 15);
+      break;
   }
 }
 

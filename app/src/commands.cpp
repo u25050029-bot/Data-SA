@@ -49,6 +49,14 @@ const std::vector<Spec>& all() {
       {"REACH", "", "Travel-time reach", false},
       {"ANA", "", "Analyse an area", false},
       {"LIVE", "planes|ships", "Live planes and ships, with trails and a watch list", true},
+      {"DOCK", "[rail|panel] [left|right|top|bottom|float] \xc2\xb7 RESET", "Move the bar and panel: dock to an edge or float", true},
+      {"FLOAT", "SEARCH|LAYERS|FIND|ALL|OFF", "Float Search, On the map or Find as their own windows, or dock them back", true},
+      {"POP", "", "Pop the open card out into its own window (several at once)", true},
+      {"TILE", "", "Lay out the card windows side by side over the map", true},
+      {"PAGE", "name \xc2\xb7 SAVE name \xc2\xb7 DEL name", "Saved layouts: where the bar and panel sit, plus card windows", true},
+      {"FACT", "", "Fact of the day (FACT NEXT for another)", true},
+      {"PICK", "lon,lat", "Open what the map draws at a point (for scripts)", true},
+      {"YEAR", "year", "Through the years: the map in any year, 1950 to 2030", true},
       {"3D", "", "Terrain and tilt", false},
   };
   return s;

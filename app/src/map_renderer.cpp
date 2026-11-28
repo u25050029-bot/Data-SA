@@ -765,6 +765,7 @@ std::optional<MapRenderer::WebHit> MapRenderer::pick_web(double sx, double sy, c
     float best_d = tol;
     double hx = wx, hy = wy;
     for (const auto& f : tile.layer(e->layer)->features) {
+      if (f.num("rgb") && (!mesh::web_pass(*e, f) || f.num("minz").value_or(0) > cam.zoom + 0.01)) continue;  // not drawn
       if (f.type == mvt::GeomType::Polygon) {
         if (!hit && mvt::point_in_polygon(f, tx, ty)) hit = &f;
       } else if (f.type == mvt::GeomType::Point) {

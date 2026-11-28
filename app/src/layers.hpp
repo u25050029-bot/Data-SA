@@ -1,6 +1,6 @@
 // The website's layer catalogue and topics, and what is on the map now.
 //
-// 76 layers in nine groups plus base map toggles, as on the live map (CHIPDEF). A layer draws
+// 106 layers in nine groups plus base map toggles, as on the live map (CHIPDEF). A layer draws
 // when the data packs carry it; the rest list as "needs a data pack" until their pack ships.
 #pragma once
 
@@ -57,7 +57,11 @@ struct State {
   std::set<std::string> hidden;
   std::string focus;
   bool names = true, roads = true, terrain = true, buildings = false, landmarks = true;
+  bool provinces = true, street_names = true;  // the website's quick map toggles
+  std::map<std::string, std::string> opts;  // layer id -> option value (LayerOption)
+  int year = 2026;  // the year slider (x:tl)
   bool operator==(const State&) const = default;
+  std::string opt(const std::string& id) const;  // chosen value, or the option's default
 
   bool shows(const std::string& id) const;  // on and not hidden
   void add(const std::string& id);          // to the top; a choropleth replaces the other one
@@ -88,12 +92,30 @@ std::string raster_pack(const std::string& id);
 float raster_opacity(const std::string& pack, double zoom);
 
 // A website layer drawn from a web pack.
+// A website layer's own control (the layer filters under each group on the website): a filter
+// ("Reporting since 2020"), a colour mode ("Threatened species") or a set of parts to show.
+struct LayerOption {
+  enum Kind { Filter, Colour, Set } kind = Filter;
+  const char* layer;  // website id
+  const char* title;  // heading over the chips
+  std::vector<std::pair<const char*, const char*>> values;  // value, label
+  const char* def;    // default value ("all" never filters; a Set lists its parts, "px")
+};
+const std::vector<LayerOption>& layer_options();
+const LayerOption* option_for(const std::string& id);
+
 struct Extra {
   enum Mode { Auto, Outline, Party, Plots } mode = Auto;
   std::string layer;  // vector layer name in the pack
   Swatch swatch = Swatch::Fill;
   uint32_t rgba = 0;
-  bool operator==(const Extra& o) const { return mode == o.mode && layer == o.layer && swatch == o.swatch && rgba == o.rgba; }
+  // layers built with the website's own colours (an `rgb` per feature): the option chosen and the year shown
+  const LayerOption* option = nullptr;
+  std::string opt;
+  int year = 0;
+  bool operator==(const Extra& o) const {
+    return mode == o.mode && layer == o.layer && swatch == o.swatch && rgba == o.rgba && opt == o.opt && year == o.year;
+  }
 };
 
 // The website's Filter panel (drawFilters): grid lines by voltage, power stations by fuel, and
@@ -128,6 +150,7 @@ struct MapStyle {
   bool muni_borders = true;
   bool lines = false, subs = false, plants = false;
   bool names = true;
+  bool provinces = true, street_names = true;
   bool roads = false, pois = false;  // base map: roads, rail and land use; landmarks
   bool buildings = false;
   bool extrude = false;  // 3D: buildings stand up to their heights (the view is tilted)
@@ -139,7 +162,7 @@ struct MapStyle {
   Filters filter;
   bool operator==(const MapStyle& o) const {
     return fill == o.fill && muni_borders == o.muni_borders && lines == o.lines && subs == o.subs && plants == o.plants &&
-           names == o.names && roads == o.roads && pois == o.pois && buildings == o.buildings && extrude == o.extrude && extra == o.extra && rasters == o.rasters && find_on == o.find_on && find_pass == o.find_pass && filter == o.filter;
+           names == o.names && provinces == o.provinces && street_names == o.street_names && roads == o.roads && pois == o.pois && buildings == o.buildings && extrude == o.extrude && extra == o.extra && rasters == o.rasters && find_on == o.find_on && find_pass == o.find_pass && filter == o.filter;
   }
   bool operator!=(const MapStyle& o) const { return !(*this == o); }
 };

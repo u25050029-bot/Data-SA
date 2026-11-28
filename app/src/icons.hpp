@@ -10,7 +10,7 @@ namespace gsa::icons {
 
 enum class Id {
   Globe, Bolt, Bars, Drop, House, Layers, Filter, Find, List, Map, Plane, Star, Bookmark, Ruler, Clock, Chart,
-  Keyboard, Moon, Search, Eye, EyeOff, Close, Plus, Minus, Home, ChevronLeft, ChevronRight, Leaf, Wheat, Pin, Alert, Cube
+  Keyboard, Moon, Search, Eye, EyeOff, Close, Plus, Minus, Home, ChevronLeft, ChevronRight, Leaf, Wheat, Pin, Alert, Cube, Windows
 };
 
 // Draws icon `id` centred in a box of `size` pixels at `centre`.

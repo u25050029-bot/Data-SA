@@ -11,9 +11,11 @@ Every feature carries `name` and `detail` (one line for cards and lists) and, wh
 numbers the app can colour or rank by. Personal data stays out: no owner or rights-holder names,
 no phone numbers, no ID numbers (POPIA). Needs tippecanoe.
 """
-import argparse, base64, gzip, json, os, subprocess, sys, tempfile
+import argparse, base64, gzip, json, math, os, subprocess, sys, tempfile
 
-GROUPS = ["grid", "water", "risk", "nature", "vote", "prop", "land", "places", "move"]
+import web_more
+
+GROUPS = ["grid", "water", "risk", "nature", "vote", "prop", "land", "places", "move", "more", "r2", "freight", "years"]
 
 
 def load(d, rel):
@@ -150,11 +152,20 @@ PARTY_SHORT = {"AFRICAN NATIONAL CONGRESS": "ANC", "DEMOCRATIC ALLIANCE": "DA", 
 
 def vote(d):
     w = load(d, "wards.json")
+    r2w = load(d, "x/r2w.json")
+
+    def with_r2(props, q):
+        _, out = web_more.ward_r2(r2w, q.get("id"), q.get("w"))
+        if out:
+            props["rows"] = "\n".join(f"{a}\t{b}" for a, b in out)
+        return props
     for props, g in feats_fc(w, lambda q: {"name": f"Ward {q.get('no')}, {q.get('m')}", "id": q.get("id"), "muni": q.get("mc"),
                                            "party": PARTY_SHORT.get((q.get("w") or "").upper(), (q.get("w") or "").title()),
                                            "turnout": round(q["t"] / q["reg"] * 100, 1) if q.get("t") and q.get("reg") else None,
                                            "detail": join(PARTY_SHORT.get((q.get("w") or "").upper(), (q.get("w") or "").title()),
-                                                          q.get("wv") and f"{q['wv']:,} votes", q.get("t") and q.get("reg") and f"turnout {q['t'] / q['reg'] * 100:.0f}%")}):
+                                                          q.get("wv") and f"{q['wv']:,} votes", q.get("t") and q.get("reg") and f"turnout {q['t'] / q['reg'] * 100:.0f}%"),
+                                           "_q": q}):
+        props = with_r2(props, props.pop("_q"))
         yield "wards", props, g
 
 
@@ -231,9 +242,19 @@ def move(d):
 
 
 BUILDERS = {"grid": grid, "water": water, "risk": risk, "nature": nature, "vote": vote, "prop": prop, "land": land,
-            "places": places, "move": move}
+            "places": places, "move": move,
+            "more": lambda d: web_more.more(load, d), "r2": lambda d: web_more.r2(load, d),
+            "freight": lambda d: web_more.freight(load, d), "years": lambda d: web_more.years(load, d)}
 ZOOMS = {"grid": (3, 12), "water": (3, 12), "risk": (3, 11), "nature": (3, 11), "vote": (3, 12), "prop": (5, 13),
-         "land": (5, 12), "places": (5, 13), "move": (3, 11)}
+         "land": (5, 12), "places": (5, 13), "move": (3, 11),
+         "more": (3, 13), "r2": (3, 12), "freight": (3, 13), "years": (3, 10)}
+
+
+# layers that carry many features nationally: their card rows ship from zoom SLIM_UNTIL + 1 only
+SLIM_LAYERS = {"x_schools", "x_wiki", "x_lsev", "x_npe", "x_mainp", "x_wstn", "x_tsite", "wards", "x_wcfire", "x_gbif", "x_wvt"}
+SLIM_UNTIL = 8
+# groups whose points must all show at every zoom, as on the website (no dropping to fit a tile size)
+KEEP_ALL = {"more", "r2", "freight", "years"}
 
 
 def main():
@@ -243,13 +264,44 @@ def main():
     ap.add_argument("--only", nargs="*", default=GROUPS)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    ex = web_more.extras(load, a.web_data)
+    if ex:
+        with open(os.path.join(a.out, "extras.json"), "w", encoding="utf-8") as f:
+            json.dump(ex, f, ensure_ascii=False, separators=(",", ":"))
+        print("extras.json: " + ", ".join(ex))
     tmp = tempfile.mkdtemp(prefix="gsa_webpack_")
     for g in a.only:
         files, counts = {}, {}
-        for lid, props, geom in BUILDERS[g](a.web_data):
-            if lid not in files:
-                files[lid] = open(os.path.join(tmp, f"{g}-{lid}.geojsonl"), "w", encoding="utf-8")
-            files[lid].write(json.dumps({"type": "Feature", "properties": props, "geometry": geom}, ensure_ascii=False) + "\n")
+        def split(it):
+            # dense layers go out twice: slim (style, name, one line) for the country zooms and with
+            # their full card rows from SLIM_UNTIL + 1, so national tiles stay small without dropping points
+            for lid, props, geom in it:
+                if lid in SLIM_LAYERS and "rows" in props:
+                    slim = {k: v for k, v in props.items() if k not in ("rows", "src", "url")}
+                    slim["_maxzoom"] = min(SLIM_UNTIL, slim.get("_maxzoom", 99))
+                    full = dict(props)
+                    full["_minzoom"] = max(SLIM_UNTIL + 1, full.get("_minzoom", 0))
+                    if slim.get("_minzoom", 0) <= SLIM_UNTIL:
+                        yield lid, slim, geom
+                    yield lid, full, geom
+                else:
+                    yield lid, props, geom
+        # two builds joined into one pack: country zooms (to SLIM_UNTIL) and close-up zooms. tippecanoe
+        # thins out points that carry their own min or max zoom, so features go to one build or both instead
+        for lid, props, geom in split(BUILDERS[g](a.web_data)):
+            zmin = props.pop("_minzoom", None)
+            zmax = props.pop("_maxzoom", None)
+            if zmin is None:
+                zmin = max(0, math.floor(props["minz"]) - 1) if "minz" in props else 0
+            zmax = 99 if zmax is None else zmax
+            line = json.dumps({"type": "Feature", "properties": props, "geometry": geom}, ensure_ascii=False) + "\n"
+            for part, ok in (("lo", zmin <= SLIM_UNTIL), ("hi", zmax > SLIM_UNTIL)):
+                if not ok:
+                    continue
+                key = (part, lid)
+                if key not in files:
+                    files[key] = open(os.path.join(tmp, f"{g}-{part}-{lid}.geojsonl"), "w", encoding="utf-8")
+                files[key].write(line)
             counts[lid] = counts.get(lid, 0) + 1
         for f in files.values():
             f.close()
@@ -258,12 +310,25 @@ def main():
             continue
         z0, z1 = ZOOMS[g]
         out = os.path.join(a.out, f"web-{g}.pmtiles")
-        cmd = ["tippecanoe", "-o", out, "--force", "-q", "-Z", str(z0), "-z", str(z1), "-n", f"Grid of SA {g} (website layers)",
-               "-A", "Website map data; sources listed per layer in the app", "--drop-densest-as-needed",
-               "--extend-zooms-if-still-dropping", "--simplification=4", "--detect-shared-borders"]
-        for lid in files:
-            cmd += ["-L", json.dumps({"file": os.path.join(tmp, f"{g}-{lid}.geojsonl"), "layer": lid})]
-        subprocess.run(cmd, check=True)
+        parts = []
+        for part, pz0, pz1 in (("lo", z0, min(z1, SLIM_UNTIL)), ("hi", max(z0, SLIM_UNTIL + 1), z1)):
+            lids = [lid for (p_, lid) in files if p_ == part]
+            if not lids or pz0 > pz1:
+                continue
+            po = os.path.join(tmp, f"web-{g}-{part}.pmtiles")
+            cmd = ["tippecanoe", "-o", po, "--force", "-q", "-Z", str(pz0), "-z", str(pz1), "--simplification=4", "--detect-shared-borders"]
+            cmd += ["-r1", "--no-feature-limit", "--no-tile-size-limit"] if g in KEEP_ALL else ["--drop-densest-as-needed", "--extend-zooms-if-still-dropping"]
+            for lid in lids:
+                cmd += ["-L", json.dumps({"file": os.path.join(tmp, f"{g}-{part}-{lid}.geojsonl"), "layer": lid})]
+            subprocess.run(cmd, check=True)
+            parts.append(po)
+        if os.path.exists(out):
+            os.remove(out)
+        # joined through MBTiles: a PMTiles join keeps the first part's max zoom in its header
+        joined = os.path.join(tmp, f"web-{g}.mbtiles")
+        subprocess.run(["tile-join", "-f", "-q", "-pk", "-o", joined, "-n", f"Grid of SA {g} (website layers)",
+                        "-A", "Website map data; sources listed per layer in the app"] + parts, check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(["tile-join", "-f", "-q", "-pk", "-o", out, joined], check=True)
         print(f"web-{g}: " + ", ".join(f"{k} {v}" for k, v in counts.items()) + f"  ({os.path.getsize(out) / 1e6:.1f} MB)")
 
 

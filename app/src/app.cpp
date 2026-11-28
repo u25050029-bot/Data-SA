@@ -99,6 +99,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
   }
   avail_ = layers::available(pack_ids, pack_layers_);
   fdata_req_ = fetch("/v1/data/find");
+  extras_req_ = fetch("/v1/data/extras");  // fact of the day, records, SA as 100 people, the year slider's numbers
 
   const auto& sd = settings_->data();
   side_open_ = sd.value("side_open", true);
@@ -111,6 +112,8 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
       lstate_.names = b.value("names", lstate_.names);
       lstate_.buildings = b.value("buildings", lstate_.buildings);
       lstate_.landmarks = b.value("landmarks", lstate_.landmarks);
+      lstate_.provinces = b.value("provinces", lstate_.provinces);
+      lstate_.street_names = b.value("street_names", lstate_.street_names);
     }
     if (sd.contains("filter") && sd["filter"].is_object()) {
       const auto& j = sd["filter"];
@@ -126,6 +129,13 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
       }
     }
     rank_key_ = sd.value("rank", rank_key_);
+    if (sd.contains("layout")) layout_from(sd["layout"]);
+    find_float_open_ = layout_.find.on;
+    fact_hidden_ = sd.value("fact_off", -1L) == long((std::time(nullptr) + 2 * 3600) / 86400);
+    if (sd.contains("layer_opts") && sd["layer_opts"].is_object())
+      for (const auto& [k, v] : sd["layer_opts"].items())
+        if (v.is_string()) lstate_.opts[k] = v.get<std::string>();
+    lstate_.year = std::clamp(sd.value("year", 2026), 1950, 2030);
     if (sd.contains("live") && sd["live"].is_object()) {
       planes_.on = sd["live"].value("planes", false);
       ships_.on = sd["live"].value("ships", false);
@@ -166,7 +176,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
   }
   if (opt_.zoom) cam_.zoom = *opt_.zoom;
   if (opt_.pitch) cam_.pitch = pitch_target_ = std::clamp(*opt_.pitch, 0.0, geo::kMaxPitch);
-  if (!opt_.lon) cam_.cx -= side_width() / 2 / cam_.scale();  // centre the country in the free map area
+  if (!opt_.lon) cam_.cx -= ((free_left() + free_right()) / 2 - cam_.w / 2.0) / cam_.scale();  // centre the country in the free map area
   if (opt_.select.rfind("live:", 0) == 0 && opt_.select.find('/') != std::string::npos) {
     // "live:ship/601234567": a live card (scripted runs)
     const std::string k = opt_.select.substr(5, opt_.select.find('/') - 5), id = opt_.select.substr(opt_.select.find('/') + 1);
@@ -459,6 +469,13 @@ void App::frame() {
   }
   if (report_pending_ && report_ready()) report_now();
   for (auto& t : loader_->take()) map_->add(t);
+  if (pick_at_ && !fly_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing()) {
+    double sx, sy;
+    cam_.to_screen(geo::mx(pick_at_->first), geo::my(pick_at_->second), sx, sy);
+    pick_at_.reset();
+    if (const auto h = map_->pick_web(sx, sy, cam_)) open_web(*h);
+    else toast("Nothing drawn there");
+  }
   const double f1 = now_s();
   const double fn0 = now_s();
   auto need = map_->needed(cam_, packs_);
@@ -530,7 +547,7 @@ void App::frame() {
   }
 
   // scripted screenshot: wait until no tiles are missing or in flight and areas have loaded
-  const bool idle = script_.empty() && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
+  const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
                     !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty();
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
@@ -596,6 +613,7 @@ App::JsonFuture App::fetch(const std::string& path) {
 }
 
 void App::poll_async() {
+  poll_extras();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     if (auto j = fdata_req_.get()) {
       try {
@@ -851,13 +869,13 @@ void App::close_top() {
 float App::side_w() const {
   return panel_ == Panel::Find && find_tab_ == 2 && cmp_.size() >= 3 && cam_.w >= 1100 ? 560.0f : kSideW;
 }
-float App::side_width() const { return kRailW + (side_open_ ? side_w() : 0.0f); }
+float App::side_width() const { return free_left(); }
 
 void App::fly_to(double lon, double lat, double zoom) {
   // centre the target in the part of the window the sidebar leaves free
   geo::Camera to = cam_;
   to.zoom = zoom;
-  const double off = side_width() / 2 / to.scale();
+  const double off = ((free_left() + free_right()) / 2 - cam_.w / 2.0) / to.scale();
   fly_on_load_.clear();  // a newer fly wins over an area card's fly once its outline loads
   zoom_goal_.reset();
   fling_vx_ = fling_vy_ = 0;
@@ -865,7 +883,7 @@ void App::fly_to(double lon, double lat, double zoom) {
 }
 
 void App::fly_to_bbox(double lon0, double lat0, double lon1, double lat1, double max_zoom) {
-  const double w = std::max(200.0, cam_.w - side_width() - 120), h = std::max(200.0, cam_.h - 160);
+  const double w = std::max(200.0, double(free_right() - free_left()) - 120), h = std::max(200.0, cam_.h - 160);
   const double dx = std::max(1e-6, geo::mx(lon1) - geo::mx(lon0)), dy = std::max(1e-6, geo::my(lat0) - geo::my(lat1));
   const double z = std::clamp(std::log2(std::min(w / (dx * geo::kTilePx), h / (dy * geo::kTilePx))), 3.0, max_zoom);
   fly_to((lon0 + lon1) / 2, geo::lat_of((geo::my(lat0) + geo::my(lat1)) / 2), z);
@@ -1019,7 +1037,11 @@ void App::save_settings() {
     d["kept"] = k;
   }
   d["base"] = json{{"roads", lstate_.roads}, {"terrain", lstate_.terrain}, {"names", lstate_.names},
-                   {"buildings", lstate_.buildings}, {"landmarks", lstate_.landmarks}};
+                   {"buildings", lstate_.buildings}, {"landmarks", lstate_.landmarks},
+                   {"provinces", lstate_.provinces}, {"street_names", lstate_.street_names}};
+  d["layer_opts"] = lstate_.opts;
+  d["year"] = lstate_.year;
+  d["layout"] = layout_json();
   settings_->save();
 }
 
@@ -1116,6 +1138,7 @@ bool App::run_command(const std::string& line) {
   }
   const std::string& c = p.code;
   const std::string& a = p.arg;
+  if (layout_command(c, a)) return true;
   const auto layer_arg = [&]() -> const layers::Def* {
     const auto* d = layers::match(a);
     if (!d) toast(c + ": no layer called " + a);
@@ -1233,7 +1256,7 @@ bool App::run_command(const std::string& line) {
 void App::handle_input() {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 m = io.MousePos;
-  const bool over_map = !io.WantCaptureMouse && m.x > side_width();
+  const bool over_map = !io.WantCaptureMouse && m.x > side_width() && m.x < free_right();
   if (over_map) {
     if (io.MouseWheel != 0) {  // the wheel sets a goal; frame() glides there, anchored at the pointer
       fly_.reset();
@@ -1346,7 +1369,7 @@ void App::handle_input() {
     for (const auto& [key, key2, dz] : {std::tuple{ImGuiKey_Equal, ImGuiKey_KeypadAdd, 0.5}, std::tuple{ImGuiKey_Minus, ImGuiKey_KeypadSubtract, -0.5}})
       if (ImGui::IsKeyPressed(key) || ImGui::IsKeyPressed(key2)) {
         zoom_goal_ = std::clamp((zoom_goal_ ? *zoom_goal_ : cam_.zoom) + dz, 3.0, 16.0);
-        zoom_ax_ = (side_width() + cam_.w) / 2;
+        zoom_ax_ = (free_left() + free_right()) / 2;
         zoom_ay_ = cam_.h / 2;
       }
     if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) fly_to(25.2, -28.8, 5.4);
@@ -1385,6 +1408,7 @@ void App::handle_input() {
     if (ImGui::IsKeyDown(ImGuiKey_UpArrow)) cam_.pan_px(0, step * io.DeltaTime * 6);
     if (ImGui::IsKeyDown(ImGuiKey_DownArrow)) cam_.pan_px(0, -step * io.DeltaTime * 6);
   }
+  if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) cycle_focus();
   if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K, false)) focus_search_ = true;
   if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) save_view("");
 }
