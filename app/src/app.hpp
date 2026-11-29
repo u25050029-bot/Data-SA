@@ -293,6 +293,14 @@ class App {
   JsonFuture fdata_req_;
   std::vector<find::Rule> rules_;
   std::set<std::string> fpass_;
+  // Find per ward (website part 17): every condition tested on the 4 470 wards
+  bool find_ward_ = false;
+  std::set<std::string> wpass_;
+  bool wpass_ready_ = false;
+  void set_find_ward(bool on);
+  void run_wards();
+  bool ward_muni(const std::string& id, find::Muni& out) const;
+  void ui_find_wards();
   std::string rank_key_;  // empty: municipalities, or substations when the grid is on
   std::string find_toast_;
   layers::Filters filter_;
@@ -388,6 +396,15 @@ class App {
   bool dock_menu_ = false, rail_drag_ = false, panel_drag_ = false;
   std::optional<std::pair<double, double>> pick_at_;  // PICK lon,lat (scripts): open what is drawn there once tiles load
   void ui_fact();
+  // the toast can carry one button (Reopen the last card: website part 30)
+  std::string toast_btn_;
+  std::function<void()> toast_act_;
+  std::string u30_key_;
+  double u30_at_ = 0;
+  bool u30_offered_ = false;
+  void resume_tick();
+  void ui_map_key();
+  bool map_key_on_ = false;
   void ui_sources();
   nlohmann::json sources_;
   void ui_topic_chips();
@@ -417,6 +434,16 @@ class App {
   };
   float flow(ImVec2 p, float w, const std::vector<Seg>& segs, bool draw);
   void poll_webcards();
+  // watched places (website parts 10, 31)
+  double mon_value(const nlohmann::json& e, const std::string& k, std::string* text) const;
+  nlohmann::json mon_now(const nlohmann::json& e) const;
+  std::string mon_diff(const nlohmann::json& e, int* dir = nullptr) const;
+  void mon_check();
+  nlohmann::json mon_entry() const;
+  bool mon_has(const nlohmann::json& e) const;
+  bool mon_toggle();
+  void ui_watch_places();
+  bool mon_checked_ = false;
   const nlohmann::json* webcard(const std::string& id);
   std::string webcard_def(int i) const;
   bool ui_webcard(const std::string& id, double lon, double lat);
@@ -431,6 +458,9 @@ class App {
   void drill(const std::string& label, const std::string& kc);  // a clicked number: colour and rank by it
   nlohmann::json webcards_;
   JsonFuture webcards_req_, sources_req_;
+  std::map<std::string, nlohmann::json> card_parts_;
+  std::map<std::string, JsonFuture> card_parts_req_;
+  bool webcard_pending(const std::string& id) const;
   std::set<std::string> web_open_;  // folded parts opened on a card ("More details")
   bool fn_more_ = false;            // the card strip shows every function (+N)
 

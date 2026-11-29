@@ -522,8 +522,8 @@ void App::ui_area(const std::string& id) {
         lat = (m->bb[1] + m->bb[3]) / 2;
       }
     if (ui_webcard(id, lon, lat)) return;
-    if (webcards_req_.valid() && !areas_.count(id) && id.size() == 8) {
-      ImGui::TextColored(col(kMuted), "Loading the ward ...");
+    if (webcard_pending(id) && (id.size() == 8 || (fdata_ && fdata_->muni(id)))) {
+      ImGui::TextColored(col(kMuted), id.size() == 8 ? "Loading the ward ..." : "Loading the municipality ...");
       return;
     }
   }
@@ -926,7 +926,8 @@ void App::rows_list(std::vector<Row>& rows, const char* id, float height) {
     const float w = ImGui::GetContentRegionAvail().x;
     const float h = r.sub.empty() ? 30.0f : 42.0f;
     if (ImGui::Selectable("##r", false, 0, ImVec2(0, h))) {
-      if (!r.area.empty()) open_area(r.area);
+      if (!r.ward.empty()) open_ward(r.ward);
+      else if (!r.area.empty()) open_area(r.area);
       else if (r.pick >= 0 && size_t(r.pick) < drawn.size()) {
         open_facility(drawn[size_t(r.pick)]);
         fly_to(r.lon, r.lat, std::max(cam_.zoom, 11.0));
@@ -1075,11 +1076,23 @@ void App::ui_panel_find() {
     return;
   }
   const auto& d = *fdata_;
+  const bool wx_ready = webcards_.is_object() && webcards_.contains("wx");
+  if (find_ward_ && !wx_ready) webcard("");
   {
-    const std::string head = rules_.empty() ? "CONDITIONS FROM ANY TOPIC, PER MUNICIPALITY"
-                                            : std::to_string(fpass_.size()) + " OF " + std::to_string(d.munis.size()) +
-                                                  " MUNICIPALITIES MATCH";
+    const size_t nw = wx_ready ? webcards_["wx"]["w"].size() : 0;
+    const std::string head = rules_.empty()            ? (find_ward_ ? "CONDITIONS FROM ANY TOPIC, PER WARD" : "CONDITIONS FROM ANY TOPIC, PER MUNICIPALITY")
+                             : find_ward_              ? std::to_string(wpass_.size()) + " OF " + find::fmt_num(double(nw)) + " WARDS MATCH"
+                                                       : std::to_string(fpass_.size()) + " OF " + std::to_string(d.munis.size()) + " MUNICIPALITIES MATCH";
     section(font_mono_, head.c_str());
+    // test per municipality or per ward (website part 17)
+    ImGui::PushFont(font_mono_);
+    ImGui::TextColored(col(kMuted), "Test per");
+    ImGui::SameLine(0, 8);
+    if (chip("municipality##fxm", !find_ward_, ImVec2(100, 22))) set_find_ward(false);
+    ImGui::SameLine(0, 4);
+    if (chip("ward##fxw", find_ward_, ImVec2(52, 22))) set_find_ward(true);
+    ImGui::PopFont();
+    ImGui::Spacing();
   }
   // the conditions, each editable in place
   bool changed = false;
@@ -1167,6 +1180,21 @@ void App::ui_panel_find() {
     return;
   }
 
+  if (find_ward_) {
+    ui_find_wards();
+    return;
+  }
+  // few municipalities match: offer the ward test (website part 26)
+  if (fpass_.size() < 5) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(col(kFaint), "%s Whole municipalities average out pockets.",
+                       fpass_.empty() ? "No municipality matches." : ("Only " + std::to_string(fpass_.size()) + (fpass_.size() > 1 ? " municipalities match." : " municipality matches.")).c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PushFont(font_mono_);
+    if (chip("Test the 4 470 wards instead", false, ImVec2(220, 22))) set_find_ward(true);
+    ImGui::PopFont();
+    ImGui::Spacing();
+  }
   std::vector<Row> rows;
   for (const auto& m : d.munis) {
     if (!fpass_.count(m.code)) continue;
@@ -1334,10 +1362,11 @@ void App::ui_panel_watch() {
     panel_ = Panel::None;
     return;
   }
-  card_head("WATCH", kAccent, "SHIFT W \xc2\xb7 * ADDS", "Watchlist", "Substations and power stations you keep an eye on.", "");
+  card_head("WATCH", kAccent, "* WATCHES WHAT IS OPEN \xc2\xb7 SHIFT W", "Watchlist", "", "");
   auto& w = settings_->data()["watch"];
   if (!w.is_array()) w = json::array();
-  section(font_mono_, (std::to_string(w.size()) + " WATCHED").c_str());
+  const auto& mon = settings_->data().value("mon", json::array());
+  if (!w.empty()) section(font_mono_, (std::to_string(w.size()) + " WATCHED").c_str());
   int remove = -1;
   for (size_t i = 0; i < w.size(); ++i) {
     const auto& e = w[i];
@@ -1419,12 +1448,13 @@ void App::ui_panel_watch() {
     }
     ImGui::PopFont();
   }
-  ImGui::Spacing();
-  ImGui::PushTextWrapPos(0);
-  ImGui::TextColored(col(kFaint),
-                     w.empty() ? "Nothing watched yet. Open a substation and press WATCH, or *."
-                               : "Alarms on load shedding and outages for watched places come with live feeds (milestone F).");
-  ImGui::PopTextWrapPos();
+  if (w.empty()) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(col(kFaint), "%s", mon.empty() ? "Nothing watched yet. Open a substation, station, municipality, ward or spot and press * or WATCH."
+                                                      : "No substations or stations watched yet.");
+    ImGui::PopTextWrapPos();
+  }
+  ui_watch_places();
 }
 
 void App::ui_panel_keys() {

@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include "app.hpp"
+#include <imgui_internal.h>
 #include "commands.hpp"
 #include "icons.hpp"
 #include "ui_theme.hpp"
@@ -71,6 +72,7 @@ void App::ui() {
   ui_status();
   ui_year_bar();
   ui_col_legend();
+  ui_map_key();
   ui_windows();
   ui_sources();
   if (catalogue_open_) ui_catalogue();
@@ -80,6 +82,7 @@ void App::ui() {
     ImGui::TextUnformatted(hover_name_.c_str());
     ImGui::EndTooltip();
   }
+  resume_tick();
   ui_toast();
 }
 
@@ -1197,19 +1200,81 @@ void App::ui_measure() {
 }
 
 void App::ui_toast() {
-  if (toast_.empty() || glfwGetTime() >= toast_until_) return;
+  if (toast_.empty() || glfwGetTime() >= toast_until_) {
+    toast_btn_.clear();
+    return;
+  }
   const ImVec2 ts = ImGui::CalcTextSize(toast_.c_str());
-  const float cx = (free_left() + free_right()) / 2;
-  ImGui::SetNextWindowPos(ImVec2(cx - ts.x / 2 - 14, float(cam_.h) - kStatusH - 60));
-  ImGui::SetNextWindowSize(ImVec2(ts.x + 28, 34));
+  const float bw = toast_btn_.empty() ? 0.0f : ImGui::CalcTextSize(toast_btn_.c_str()).x + 22;
+  const float cx = (free_left() + free_right()) / 2, w = ts.x + 28 + (bw > 0 ? bw + 10 : 0);
+  ImGui::SetNextWindowPos(ImVec2(cx - w / 2, float(cam_.h) - kStatusH - 60));
+  ImGui::SetNextWindowSize(ImVec2(w, 36));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 8));
-  ImGui::Begin("##toast", nullptr, kFixed | ImGuiWindowFlags_NoInputs);
+  ImGui::Begin("##toast", nullptr, kFixed | (toast_btn_.empty() ? ImGuiWindowFlags_NoInputs : 0));
+  ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());  // over the MAP strip and windows
+  ImGui::SetCursorPosY(9);
   ImGui::TextUnformatted(toast_.c_str());
+  if (!toast_btn_.empty()) {
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY(5);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(kAccent));
+    if (chip(toast_btn_.c_str(), true, ImVec2(bw, 26))) {
+      auto act = toast_act_;
+      toast_btn_.clear();
+      toast_until_ = 0;
+      if (act) act();
+    }
+    ImGui::PopStyleColor();
+  }
   block_window();
   ImGui::End();
   ImGui::PopStyleVar(3);
+}
+
+// Pick up where you left off (website part 30): the last card is kept; on a fresh start the map
+// offers to reopen it for 12 s, if it is under two weeks old.
+void App::resume_tick() {
+  const Card& c = cards_.back();
+  const std::string key = c.kind == Card::Home ? std::string() : std::to_string(int(c.kind)) + "|" + c.id + "|" + std::to_string(c.lon);
+  const double t = glfwGetTime();
+  if (key != u30_key_) {
+    u30_key_ = key;
+    u30_at_ = t;
+  }
+  // keep the card once it has been open for a moment
+  if (!key.empty() && u30_at_ > 0 && t - u30_at_ > 0.8 && opt_.screenshot.empty()) {
+    u30_at_ = -1;
+    std::string title = subject_name();
+    if (title.empty()) title = muni_name_at(geo::mx(c.lon), geo::my(c.lat));
+    settings_->data()["u30last"] = json{{"kind", int(c.kind)}, {"id", c.id},       {"lon", c.lon},
+                                        {"lat", c.lat},       {"props", c.props}, {"t", title}, {"at", long(std::time(nullptr))}};
+    settings_->save();
+  }
+  if (u30_offered_ || (t < 3.5 && opt_.screenshot.empty())) return;
+  u30_offered_ = true;
+  const json last = settings_->data().value("u30last", json());
+  if (!last.is_object() || c.kind != Card::Home || std::time(nullptr) - last.value("at", 0L) > 14 * 86400) return;
+  const std::string title = last.value("t", "");
+  toast("Pick up where you left off?", 12);
+  toast_btn_ = "Reopen " + (title.empty() ? std::string("the last card") : title);
+  toast_act_ = [this, last] {
+    Card k;
+    k.kind = Card::Kind(std::clamp(last.value("kind", 0), 0, int(Card::Near)));
+    k.id = last.value("id", "");
+    k.lon = last.value("lon", 0.0);
+    k.lat = last.value("lat", 0.0);
+    k.props = last.value("props", json::object());
+    if (k.kind == Card::Area) {
+      if (k.id.size() == 8) open_ward(k.id);
+      else open_area(k.id);
+      return;
+    }
+    cards_.push_back(k);
+    panel_ = Panel::None;
+    fly_to(k.lon, k.lat, std::max(cam_.zoom, 11.0));
+  };
 }
 
 }  // namespace gsa

@@ -249,7 +249,7 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
           a.a = 255;
           outline(f, 1.3f, a.packed(), 0, out.lines);
         }
-        if (ms.find_on) {
+        if (ms.find_on && !ms.find_ward) {
           // with the lines so the shade covers every pack's fills and images (the website's findpass layer)
           if (ms.find_pass.count(f.str("id"))) {
             auto a = style::accent();
@@ -310,6 +310,16 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
           add_polygon(f, a.packed(), out.fill);
           a.a = 255;
           outline(f, 1.3f, a.packed(), 0, out.lines);
+        }
+        if (ms.find_on && ms.find_ward && e.layer == "wards" && f.type == mvt::GeomType::Polygon) {
+          // Find per ward: matching wards stay lit, the rest go dark (the website's wardpass layer)
+          if (ms.find_pass.count(f.str("id"))) {
+            auto a = style::accent();
+            a.a = 230;
+            outline(f, 1.5f, a.packed(), 0, out.lines);
+          } else {
+            add_polygon(f, style::Rgba{6, 10, 14, 150}.packed(), out.lines);
+          }
         }
         if (e.mode == layers::Extra::Auto && f.num("rgb")) {
           web_feature(e, f, z, out);

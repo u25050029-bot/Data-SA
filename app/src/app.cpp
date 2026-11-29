@@ -132,6 +132,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
     if (sd.contains("layout")) layout_from(sd["layout"]);
     find_float_open_ = layout_.find.on;
     quick_open_ = sd.value("quick", true);
+    find_ward_ = sd.value("fxlvl", std::string("m")) == "w";
     fact_hidden_ = sd.value("fact_off", -1L) == long((std::time(nullptr) + 2 * 3600) / 86400);
     if (sd.contains("layer_opts") && sd["layer_opts"].is_object())
       for (const auto& [k, v] : sd["layer_opts"].items())
@@ -256,7 +257,7 @@ void App::init_imgui() {
 
   const fs::path fonts = fs::path(opt_.assets_dir) / "fonts";
   // Latin plus the few symbols the interface uses (middle dot, arrows, multiplication sign, ellipsis)
-  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2013, 0x2026, 0x2190, 0x2193, 0x2212, 0x2212, 0x203A, 0x203A, 0};
+  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2013, 0x2026, 0x2190, 0x2193, 0x2212, 0x2212, 0x203A, 0x203A, 0x25B2, 0x25BE, 0};
   auto load = [&](const char* file, float px) -> ImFont* {
     const auto p = fonts / file;
     if (fs::exists(p)) return io.Fonts->AddFontFromFileTTF(p.string().c_str(), px * scale, nullptr, ranges);
@@ -552,7 +553,8 @@ void App::frame() {
   // scripted screenshot: wait until no tiles are missing or in flight and areas have loaded
   const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
-                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty();
+                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() &&
+                    std::none_of(card_parts_req_.begin(), card_parts_req_.end(), [](const auto& f) { return f.second.valid(); });
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
   if (idle && prof_.t_settled == 0) prof_.t_settled = now_s();
   if (!idle) prof_.t_settled = 0;
@@ -618,6 +620,7 @@ App::JsonFuture App::fetch(const std::string& path) {
 void App::poll_async() {
   poll_extras();
   poll_webcards();
+  if (!mon_checked_ && fdata_ && ImGui::GetFrameCount() % 30 == 0) mon_check();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     if (auto j = fdata_req_.get()) {
       try {
@@ -705,8 +708,9 @@ void App::set_topic(const std::string& id) {
 
 layers::MapStyle App::map_style_now() const {
   auto ms = layers::map_style(lstate_);
-  ms.find_on = fdata_ && !rules_.empty();
-  if (ms.find_on) ms.find_pass = fpass_;
+  ms.find_on = fdata_ && !rules_.empty() && (!find_ward_ || wpass_ready_);
+  ms.find_ward = find_ward_;
+  if (ms.find_on) ms.find_pass = find_ward_ ? wpass_ : fpass_;
   ms.filter = filter_;
   ms.muni_col = col_map_;
   // the open card's place, or the ranked row under the pointer, lit as on the website
@@ -727,6 +731,7 @@ layers::MapStyle App::map_style_now() const {
 void App::set_rules(std::vector<find::Rule> r) {
   rules_ = std::move(r);
   fpass_ = fdata_ ? find::run(*fdata_, rules_) : std::set<std::string>{};
+  run_wards();
   if (opt_.screenshot.empty()) {
     settings_->data()["find_rules"] = find::to_json(rules_);
     settings_->save();
@@ -882,7 +887,15 @@ void App::close_top() {
 }
 
 float App::side_w() const {
-  return panel_ == Panel::Find && find_tab_ == 2 && cmp_.size() >= 3 && cam_.w >= 1100 ? 560.0f : kSideW;
+  if (cam_.w < 1100) return kSideW;
+  if (panel_ == Panel::Find && find_tab_ == 2 && cmp_.size() >= 3) return 560.0f;
+  // the watchlist widens while it shows 4 or more columns (website part 10)
+  if (panel_ == Panel::Watch && settings_) {
+    const auto& L = settings_->data().value("mon", nlohmann::json::array());
+    const auto& C = settings_->data().value("moncols", nlohmann::json::array({"win", "pop", "med", "un", "inc"}));
+    if (!L.empty() && C.size() >= 4) return 560.0f;
+  }
+  return kSideW;
 }
 float App::side_width() const { return free_left(); }
 
@@ -906,6 +919,7 @@ void App::fly_to_bbox(double lon0, double lat0, double lon1, double lat1, double
 
 void App::toast(const std::string& s, double secs) {
   toast_ = s;
+  toast_btn_.clear();
   toast_until_ = now_s() + secs;
 }
 
@@ -965,8 +979,9 @@ std::string App::muni_name_at(double wx, double wy, std::string* prov) const {
 
 void App::watch_current() {
   const Card& c = cards_.back();
+  if (c.kind != Card::Facility && mon_toggle()) return;
   if (c.kind != Card::Facility) {
-    toast("WATCH: open a substation or power station first");
+    toast("WATCH: open a municipality, ward, spot, substation or power station first");
     return;
   }
   auto& w = settings_->data()["watch"];
@@ -1279,7 +1294,7 @@ bool App::run_command(const std::string& line) {
     std::transform(help_code_.begin(), help_code_.end(), help_code_.begin(), ::toupper);
     panel_ = Panel::Keys;
     side_open_ = true;
-  } else if (c == "PEER" && !a.empty() && fdata_) {
+  } else if ((c == "MUNI" || c == "PEER") && !a.empty() && fdata_) {
     std::string q = a;
     std::transform(q.begin(), q.end(), q.begin(), ::tolower);
     const find::Muni* hit = nullptr;
@@ -1292,8 +1307,11 @@ bool App::run_command(const std::string& line) {
           break;
         }
       }
-    if (hit) open_peers(hit->code);
-    else toast("PEER: no municipality called " + a);
+    if (hit && c == "MUNI") {
+      open_area(hit->code);
+      panel_ = Panel::None;
+    } else if (hit) open_peers(hit->code);
+    else toast(c + ": no municipality called " + a);
   } else if (c == "NEAR" && !a.empty()) {
     double lon = 0, lat = 0;
     if (!subject_pos(lon, lat)) lon = geo::lon_of(cam_.cx), lat = geo::lat_of(cam_.cy);

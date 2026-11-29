@@ -85,9 +85,16 @@ float App::flow(ImVec2 p, float w, const std::vector<Seg>& segs, bool draw) {
 }
 
 void App::poll_webcards() {
+  // the card blocks, one file per group (cards-m, cards-w1 .. cards-w9)
+  for (auto& [name, f] : card_parts_req_)
+    if (f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      auto j = f.get();
+      card_parts_[name] = j && j->is_object() ? std::move(*j) : json::object();
+    }
   if (!webcards_req_.valid() || webcards_req_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
   if (auto j = webcards_req_.get(); j && j->is_object()) webcards_ = std::move(*j);
   else webcards_ = json{{"error", true}};
+  if (find_ward_ && !rules_.empty()) run_wards();
 }
 
 // "Sources & gaps" (the status bar's sources ›): the website's list, served as /v1/data/sources
@@ -129,13 +136,33 @@ void App::ui_sources() {
   if (close) sources_open_ = false;
 }
 
+// true while the card for this id is still on its way
+bool App::webcard_pending(const std::string& id) const {
+  if (webcards_req_.valid()) return true;
+  if (!webcards_.is_object() || webcards_.contains("error") || webcards_.contains("munis")) return false;
+  const bool ward = id.size() == 8 && std::isdigit(static_cast<unsigned char>(id[0]));
+  const std::string part = ward ? std::string("cards-w") + id[0] : std::string("cards-m");
+  const auto it = card_parts_req_.find(part);
+  return !card_parts_.count(part) && it != card_parts_req_.end() && it->second.valid();
+}
+
 const json* App::webcard(const std::string& id) {
   if (webcards_.is_null() && !webcards_req_.valid()) webcards_req_ = fetch("/v1/data/cards");
   if (id.empty()) return nullptr;
   if (!webcards_.is_object()) return nullptr;
+  // older single-file packs carry the blocks in cards.json itself
   for (const char* g : {"munis", "wards"})
     if (webcards_.contains(g) && webcards_[g].contains(id)) return &webcards_[g][id];
-  return nullptr;
+  if (webcards_.contains("munis")) return nullptr;
+  const bool ward = id.size() == 8 && std::isdigit(static_cast<unsigned char>(id[0]));
+  const std::string part = ward ? std::string("cards-w") + id[0] : std::string("cards-m");
+  const auto it = card_parts_.find(part);
+  if (it == card_parts_.end()) {
+    if (!card_parts_req_[part].valid()) card_parts_req_[part] = fetch("/v1/data/" + part);
+    return nullptr;
+  }
+  const auto c = it->second.find(id);
+  return c == it->second.end() ? nullptr : &*c;
 }
 
 std::string App::webcard_def(int i) const {
@@ -558,7 +585,7 @@ bool App::watched_current() const {
   const auto& w = settings_->data().value("watch", nlohmann::json::array());
   for (const auto& e : w)
     if (e.value("id", "") == cards_.back().id) return true;
-  return false;
+  return mon_has(mon_entry());
 }
 
 }  // namespace gsa

@@ -75,9 +75,19 @@ def main():
     # party colours and short names, as the website's meta.json
     cards["parties"] = [[x[0], x[1], x[3] if len(x) > 3 else x[0]] for x in load(web, "meta.json")["parties"]]
     # strip "ﾊ": a broken encoding of "Ê" in some source names (PRIMÊRE, SEKONDÊR)
-    text = json.dumps(cards, ensure_ascii=False, separators=(",", ":")).replace("ﾊ", "Ê")
+    # the card blocks go in their own files so the app loads only what it opens: cards-m (municipalities)
+    # and cards-w1 .. cards-w9 (wards by their first digit, the province); cards.json keeps the tables
+    dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":")).replace("ﾊ", "Ê")
+    base = os.path.dirname(os.path.abspath(out))
+    munis, wards = cards.pop("munis"), cards.pop("wards")
+    sizes = []
+    for name, part in [("cards-m", munis)] + [(f"cards-w{d}", {k: v for k, v in wards.items() if k[:1] == d}) for d in "123456789"]:
+        t = dump(part)
+        open(os.path.join(base, name + ".json"), "w", encoding="utf-8").write(t)
+        sizes.append(f"{name} {len(t) / 1e6:.1f} MB")
+    text = dump(cards)
     open(out, "w", encoding="utf-8").write(text)
-    print(f"{out}: {len(cards['munis'])} municipalities, {len(cards['wards'])} wards, {len(wx)} ward rows, {len(cards['sx'])} suburbs, {len(cards['defs'])} definitions, {len(text) / 1e6:.1f} MB")
+    print(f"{out}: {len(munis)} municipalities, {len(wards)} wards, {len(wx)} ward rows, {len(cards['sx'])} suburbs, {len(cards['defs'])} definitions, {len(text) / 1e6:.1f} MB; " + ", ".join(sizes))
 
 
 if __name__ == "__main__":

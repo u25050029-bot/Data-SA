@@ -62,6 +62,30 @@ struct LegendItem {
 
 // The website's legend for each of its newer layers (allLegend, schLegend, r2Legend, frtLegend, tlLegend).
 std::vector<LegendItem> web_legend(const std::string& id, const std::string& opt) {
+  // the older topic layers (website #xleg)
+  if (id == "x:farms")
+    return {{rgb(214, 70, 40), "Livestock, poultry, fish"}, {rgb(156, 64, 148), "Vineyards"},      {rgb(232, 84, 84), "Orchards"},
+            {rgb(240, 130, 50), "Horticulture"},           {rgb(120, 214, 190), "Sugarcane"},     {rgb(46, 125, 72), "Timber plantations"},
+            {rgb(80, 170, 235), "Greenhouses"},            {rgb(40, 170, 140), "Centre pivots"}, {rgb(110, 196, 90), "Irrigated crops"},
+            {rgb(226, 190, 64), "Field crops"},            {rgb(170, 210, 110), "Pasture and fodder"}, {rgb(180, 160, 125), "Old fields"},
+            {rgb(205, 140, 95), "Subsistence farming"},    {rgb(190, 150, 210), "Smallholdings"}, {rgb(128, 128, 140), "Mining on farm land"},
+            {rgb(150, 140, 110, 0.35f), "No cultivation mapped"}};
+  if (id == "x:traffic")
+    return {{rgb(70, 190, 120), "300"}, {rgb(198, 212, 76), "1 500"}, {rgb(235, 172, 50), "6 000"}, {rgb(235, 102, 50), "25 000+"}};
+  if (id == "x:flights") return {{rgb(90, 170, 255), "Domestic"}, {rgb(255, 160, 80), "International"}};
+  if (id == "x:ships") return {{rgb(247, 220, 130, 0.3f), "Low"}, {rgb(247, 220, 130), "High"}, {rgb(0, 190, 200), "Port"}};
+  if (id == "x:pa")
+    return {{rgb(40, 170, 90), "National park or heritage site"}, {rgb(70, 190, 120), "Nature reserve"},
+            {rgb(140, 190, 90), "Protected environment or catchment"}, {rgb(40, 150, 220), "Marine"}, {rgb(200, 170, 255), "Ramsar or biosphere"}};
+  if (id == "x:cba")
+    return {{rgb(20, 140, 70), "CBA 1"}, {rgb(90, 190, 90), "CBA 2"}, {rgb(190, 200, 80), "ESA 1"}, {rgb(220, 220, 140), "ESA 2 and other"}};
+  if (id == "x:threat") return {{rgb(220, 50, 50), "Critically endangered"}, {rgb(245, 140, 40), "Endangered"}, {rgb(245, 210, 70), "Vulnerable"}};
+  if (id == "x:fire")
+    return {{rgb(255, 224, 102), "1 year"}, {rgb(240, 90, 40), "5"}, {rgb(160, 40, 90), "10"}, {rgb(60, 20, 80), "15+ years"}};
+  if (id == "x:flood") return {{rgb(20, 70, 220), "High: under 2 m above the river"}, {rgb(90, 150, 255), "Moderate: 2\xe2\x80\x93" "5 m"}};
+  if (id == "x:dolo") return {{rgb(230, 110, 60), "Probable"}, {rgb(240, 200, 90), "Possible"}};
+  if (id == "x:quakes")
+    return {{rgb(200, 200, 210), "under 3"}, {rgb(250, 200, 60), "3\xe2\x80\x93" "4"}, {rgb(245, 120, 40), "4\xe2\x80\x93" "5"}, {rgb(220, 40, 60), "5+"}};
   if (id == "x:wstn") return {{rgb(60, 170, 255), "Reporting since 2020"}, {rgb(150, 160, 180), "Older records only"}};
   if (id == "x:dwsx") return {{rgb(150, 160, 175), "No weekly level published"}};
   if (id == "x:wsa")
@@ -123,6 +147,19 @@ std::vector<LegendItem> web_legend(const std::string& id, const std::string& opt
     return {{rgb(170, 120, 90), "coal"}, {rgb(240, 160, 60), "gas"}, {rgb(60, 140, 230), "hydro"}, {rgb(210, 80, 80), "oil"},
             {rgb(250, 210, 60), "solar"}, {rgb(80, 200, 190), "wind"}, {rgb(230, 200, 120), "borders of the time"}, {rgb(230, 120, 60), "TBVC states"}};
   return {};
+}
+
+// the website's key headings where they differ from the layer's name
+const char* web_legend_title(const std::string& id) {
+  if (id == "x:farms") return "Farm use \xc2\xb7 zoom in to click a farm";
+  if (id == "x:traffic") return "Road traffic \xc2\xb7 vehicles per day (AADT)";
+  if (id == "x:flights") return "Flight routes \xc2\xb7 observed flights 2019\xe2\x80\x93" "21";
+  if (id == "x:ships") return "Ship traffic \xc2\xb7 AIS reports 2015\xe2\x80\x93" "21";
+  if (id == "x:fire") return "Years with a fire, 2000\xe2\x80\x93" "2025";
+  if (id == "x:flood") return "Flood-prone land (modelled, indicative)";
+  if (id == "x:dolo") return "Dolomite (sinkhole risk)";
+  if (id == "x:quakes") return "Earthquakes and mine tremors";
+  return "";
 }
 
 const char* web_legend_note(const std::string& id) {
@@ -373,7 +410,7 @@ void App::ui_layer_extras(const layers::Def& d, float rw) {
     ImGui::PopFont();
     ImGui::Unindent(8);
   }
-  const auto lg = web_legend(id, cur);
+  const auto lg = map_key_on_ ? std::vector<LegendItem>{} : web_legend(id, cur);
   if (!lg.empty()) {
     ImGui::Indent(8);
     float lx = 0;
@@ -396,6 +433,116 @@ void App::ui_layer_extras(const layers::Def& d, float rw) {
     }
     ImGui::Unindent(8);
   }
+}
+
+// ------------------------------------------------------------------ the map key (website #xleg, part 37)
+
+// Bottom left of the map: the colours of every layer that has a key. It folds to one line per layer
+// once three or more are on; the header folds and unfolds it and the choice is kept.
+void App::ui_map_key() {
+  struct Block {
+    std::string title;
+    std::vector<std::pair<ImU32, std::string>> items;
+    std::string note;
+  };
+  std::vector<Block> bl;
+  for (const auto& id : lstate_.on) {
+    if (lstate_.hidden.count(id)) continue;
+    const auto lg = web_legend(id, lstate_.opt(id));
+    if (lg.empty()) continue;
+    const auto* d = layers::find(id);
+    const char* wt = web_legend_title(id);
+    Block b{*wt ? std::string(wt) : d ? std::string(d->name) : id, {}, web_legend_note(id)};
+    for (const auto& it : lg) b.items.emplace_back(it.c, it.label);
+    bl.push_back(b);
+  }
+  map_key_on_ = !bl.empty();
+  if (bl.empty()) return;
+  const json pref = settings_->data().value("u37leg", json());
+  const bool folded = pref.is_boolean() ? pref.get<bool>() : bl.size() >= 3;
+  const float w = 322, x = free_left() + 12 + (col_key_.empty() || col_map_.empty() ? 0.0f : 262.0f);
+  // height: measure the rows first
+  float h = 30;
+  for (const auto& b : bl) {
+    h += 20;
+    if (folded) continue;
+    float lx = 0;
+    h += 18;
+    for (const auto& [c, l] : b.items) {
+      const float iw = font_small_->CalcTextSizeA(11.5f, FLT_MAX, 0, l.c_str()).x + 22;
+      if (lx > 0 && lx + iw > w - 20) {
+        h += 18;
+        lx = 0;
+      }
+      lx += iw + 6;
+    }
+    if (!b.note.empty()) h += font_small_->CalcTextSizeA(11.5f, w - 20, w - 20, b.note.c_str()).y + 4;
+  }
+  h = std::min(h + 6, free_bottom() - free_top() - 80);
+  const float y = free_bottom() - h - 12;
+  ImGui::SetNextWindowPos(ImVec2(x, y));
+  ImGui::SetNextWindowSize(ImVec2(w, h));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 8));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel, 0.95f));
+  ImGui::PushStyleColor(ImGuiCol_Border, col(kLine));
+  ImGui::Begin("##mapkey", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                        ImGuiWindowFlags_NoFocusOnAppearing);
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float cw = ImGui::GetContentRegionAvail().x;
+  ImGui::InvisibleButton("##keyfold", ImVec2(cw, 18));
+  const bool hov = ImGui::IsItemHovered();
+  if (ImGui::IsItemClicked()) {
+    settings_->data()["u37leg"] = !folded;
+    if (opt_.screenshot.empty()) settings_->save();
+  }
+  const std::string head = "KEY \xc2\xb7 " + std::to_string(bl.size()) + (bl.size() == 1 ? " LAYER" : " LAYERS");
+  dl->AddText(font_mono_, 10.5f, ImVec2(p.x, p.y + 3), u32(kMuted), head.c_str());
+  const char* fl = folded ? "SHOW COLOURS" : "FOLD";
+  const float fw = font_mono_->CalcTextSizeA(10.5f, FLT_MAX, 0, fl).x;
+  const ImU32 fc = hov ? u32(kInk) : u32(kMuted);
+  dl->AddText(font_mono_, 10.5f, ImVec2(p.x + cw - fw, p.y + 3), fc, fl);
+  const float tx = p.x + cw - fw - 9, ty = p.y + 10;
+  if (folded) dl->AddTriangleFilled(ImVec2(tx - 2, ty - 4), ImVec2(tx - 2, ty + 4), ImVec2(tx + 3, ty), fc);
+  else dl->AddTriangleFilled(ImVec2(tx - 4, ty - 2), ImVec2(tx + 4, ty - 2), ImVec2(tx, ty + 3), fc);
+  for (const auto& b : bl) {
+    ImGui::PushFont(font_mono_);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(kInk));
+    ImGui::TextUnformatted(b.title.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    if (folded) {
+      if (ImGui::IsItemClicked()) {
+        settings_->data()["u37leg"] = false;
+        if (opt_.screenshot.empty()) settings_->save();
+      }
+      continue;
+    }
+    float lx = 0;
+    for (const auto& [c, l] : b.items) {
+      const float iw = font_small_->CalcTextSizeA(11.5f, FLT_MAX, 0, l.c_str()).x + 22;
+      if (lx > 0 && lx + iw < cw) ImGui::SameLine(0, 6);
+      else lx = 0;
+      lx += iw + 6;
+      const ImVec2 q = ImGui::GetCursorScreenPos();
+      dl->AddRectFilled(ImVec2(q.x, q.y + 4), ImVec2(q.x + 10, q.y + 13), c, 2);
+      dl->AddText(font_small_, 11.5f, ImVec2(q.x + 14, q.y + 1), u32(kMuted), l.c_str());
+      ImGui::Dummy(ImVec2(iw, 16));
+    }
+    if (!b.note.empty()) {
+      ImGui::PushFont(font_small_);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col(kFaint), "%s", b.note.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopFont();
+    }
+  }
+  block_window();
+  ImGui::End();
+  ImGui::PopStyleColor(2);
+  ImGui::PopStyleVar(3);
 }
 
 // ------------------------------------------------------------------ the year slider (x:tl)

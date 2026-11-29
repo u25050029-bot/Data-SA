@@ -805,4 +805,131 @@ void App::open_peers(const std::string& code) {
   toast("Compared with the 3 most similar municipalities: " + names, 4);
 }
 
+// ------------------------------------------------------------------ Find per ward (website part 17)
+
+// A ward as a Find "municipality": its own Census, people and value figures, its centre as the
+// shape, solar and Green Drop from its municipality.
+bool App::ward_muni(const std::string& id, find::Muni& m) const {
+  if (!webcards_.is_object() || !webcards_.contains("wx")) return false;
+  const auto& cols = webcards_["wx"]["cols"];
+  const auto it = webcards_["wx"]["w"].find(id);
+  if (it == webcards_["wx"]["w"].end()) return false;
+  const auto& r = *it;
+  std::map<std::string, size_t> ci;
+  for (size_t i = 0; i < cols.size(); ++i) ci[cols[i].get<std::string>()] = i;
+  const auto g = [&](const char* c) {
+    const auto k = ci.find(c);
+    return k != ci.end() && r[k->second].is_number() ? r[k->second].get<double>() : -1.0;
+  };
+  const auto gs = [&](const char* c) {
+    const auto k = ci.find(c);
+    return k != ci.end() && r[k->second].is_string() ? r[k->second].get<std::string>() : std::string();
+  };
+  m = find::Muni{};
+  m.code = id;
+  const double lon = g("lon"), lat = g("lat");
+  m.ring = {{lon, lat}};
+  m.bb[0] = m.bb[2] = lon;
+  m.bb[1] = m.bb[3] = lat;
+  m.pop = g("pop");
+  m.dens = g("dens");
+  m.med = g("nval") >= 3 ? g("med") : -1;
+  m.un = g("un");
+  m.inc = g("inc");
+  m.mat = g("mat");
+  m.net = g("net");
+  m.inf = g("inf");
+  m.elec = g("elec");
+  m.wat = g("wat");
+  m.car = g("car");
+  const std::string w = gs("win");
+  m.win = w.empty() ? std::string() : party_short(w);
+  std::string muni = gs("muni");
+  for (const char* s2 : {" Local Municipality", " Metropolitan Municipality"})
+    if (const auto p = muni.find(s2); p != std::string::npos) muni.resize(p);
+  const double no = g("no");
+  m.name = "Ward " + (no >= 0 ? std::to_string(int(no)) : id) + (muni.empty() ? "" : ", " + muni);
+  m.prov = gs("prov");
+  if (fdata_)
+    if (const auto* pm = fdata_->muni(gs("mc"))) {
+      m.pv = pm->pv;
+      m.wsa = pm->wsa;
+    }
+  return true;
+}
+
+void App::run_wards() {
+  wpass_.clear();
+  wpass_ready_ = false;
+  if (!find_ward_ || rules_.empty() || !fdata_ || !webcards_.is_object() || !webcards_.contains("wx")) return;
+  find::Muni m;
+  for (const auto& [id, r] : webcards_["wx"]["w"].items())
+    if (ward_muni(id, m) && std::all_of(rules_.begin(), rules_.end(), [&](const find::Rule& ru) { return find::pass(*fdata_, m, ru); }))
+      wpass_.insert(id);
+  wpass_ready_ = true;
+}
+
+void App::set_find_ward(bool on) {
+  find_ward_ = on;
+  settings_->data()["fxlvl"] = on ? "w" : "m";
+  if (opt_.screenshot.empty()) settings_->save();
+  if (on) {
+    webcard("");
+    if (!lstate_.shows("wards") && avail_.count("wards")) {
+      lstate_.add("wards");
+      apply_layers();
+    }
+  }
+  run_wards();
+}
+
+void App::ui_find_wards() {
+  if (!webcards_.is_object() || !webcards_.contains("wx") || !fdata_) {
+    webcard("");
+    ImGui::TextColored(col(kFaint), "Loading ward figures ...");
+    return;
+  }
+  if (!wpass_ready_) run_wards();
+  std::vector<Row> rows;
+  find::Muni m;
+  for (const auto& id : wpass_) {
+    if (!ward_muni(id, m)) continue;
+    Row r;
+    r.name = m.name;
+    r.ward = id;
+    r.x = std::max(0.0, m.pop);
+    r.value = find::fmt_num(std::max(0.0, m.pop));
+    r.sub = find::why(*fdata_, m, rules_);
+    r.colour = u32(kAccent);
+    r.lon = m.bb[0];
+    r.lat = m.bb[1];
+    rows.push_back(std::move(r));
+  }
+  std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.x > b.x; });
+  const size_t total = rows.size();
+  if (rows.size() > 120) rows.resize(120);
+  ImGui::PushFont(font_mono_);
+  section(font_mono_, "WARDS THAT MATCH \xc2\xb7 BY PEOPLE");
+  if (!rows.empty() && chip("CSV", false, ImVec2(44, 20))) {
+    std::string csv = "ward,people,detail\n";
+    for (const auto& r : rows) csv += "\"" + r.name + "\"," + r.value + ",\"" + r.sub + "\"\n";
+    ImGui::SetClipboardText(csv.c_str());
+    toast(std::to_string(rows.size()) + " wards copied as CSV");
+  }
+  ImGui::SameLine(0, 4);
+  if (chip("Clear", false, ImVec2(56, 20))) {
+    set_rules({});
+    ImGui::PopFont();
+    return;
+  }
+  ImGui::PopFont();
+  if (rows.empty()) ImGui::TextColored(col(kFaint), "No ward meets every condition. Loosen one.");
+  else rows_list(rows, "wfound", -60);
+  ImGui::PushTextWrapPos(0);
+  if (total > 120) ImGui::TextColored(col(kFaint), "Showing the 120 biggest of %s. Add a condition to narrow it.", find::fmt_num(double(total)).c_str());
+  ImGui::TextColored(col(kFaint), "Census figures are 2011 per ward; values are ward roll medians where at least 3 plots are valued; distances run "
+                                  "from the ward centre. Conditions with no ward figure use the municipality's.");
+  ImGui::PopTextWrapPos();
+}
+
 }  // namespace gsa
