@@ -41,6 +41,8 @@ const std::vector<Spec>& all() {
       {"COPY", "", "Copy the coordinates of the open subject", true},
       {"PNG", "", "Save the map as an image", true},
       {"X", "", "Close the card or panel", true},
+      {"BACK", "", "Go back to the previous map view", true},
+      {"DEF", "measure", "What a number means, where it comes from and its year (DEF unemployment)", true},
       {"HELP", "code", "Keys and commands; HELP CODE explains one function", true},
       {"TR", "hops 1 to 3", "Trace the network from the selection", true},
       {"FAIL", "[name]", "Outage: what if it fails", true},

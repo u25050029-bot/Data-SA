@@ -2,6 +2,7 @@
 // municipalities, undo and redo with a history list, one strip of every active filter, REPORT,
 // NEAR's everyday answers, CHK, HELP CODE and a search that understands tasks.
 #include <algorithm>
+#include <sstream>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -909,52 +910,147 @@ void App::ui_near(Card& c) {
 // ------------------------------------------------------------------ task search
 
 std::vector<App::Task> App::tasks_for(const std::string& query) const {
-  const std::string q = lower(query);
-  if (q.size() < 3) return {};
+  // website part 25 (function search): words to the ranking, colour or tool, with an optional place ("closest races durban")
+  std::string t;
+  for (char ch : lower(query)) t += (std::isalnum(static_cast<unsigned char>(ch)) || ch == ' ' || ch == '\'') ? ch : ' ';
+  {
+    std::string u;
+    for (char ch : t)
+      if (!(ch == ' ' && (u.empty() || u.back() == ' '))) u += ch;
+    while (!u.empty() && u.back() == ' ') u.pop_back();
+    t = u;
+  }
+  if (t.size() < 3) return {};
   struct T {
     std::vector<const char*> words;
     const char* label;
     const char* command;
   };
-  static const std::vector<T> table = {
+  static const std::vector<T> I = {
+      {{"closest", "tight", "marginal", "close race", "swing"}, "Rank wards by closest race", "RANK wmar"},
+      {{"cheap", "cheapest", "affordable", "lowest price", "low value"}, "Rank suburbs, cheapest first", "RANK svallo"},
+      {{"cheap", "cheapest", "affordable"}, "Rank municipalities, cheapest first", "RANK mvallo"},
+      {{"property", "value", "house price", "prices", "expensive"}, "Rank suburbs by median property value", "RANK sval"},
+      {{"property", "value", "prices"}, "Colour municipalities by median value", "COL med"},
+      {{"property", "value"}, "Rank wards by median property value", "RANK wval"},
       {{"unemploy", "jobless", "jobs"}, "Rank municipalities by unemployment", "RANK mun"},
-      {{"income", "poor", "poorest", "richest", "wealth"}, "Rank municipalities by household income", "RANK minc"},
-      {{"matric", "education", "school"}, "Rank municipalities by adults with matric", "RANK mmat"},
-      {{"internet", "remote work", "fibre"}, "Rank municipalities by homes with internet", "RANK mnet"},
-      {{"informal", "backlog", "shack"}, "Find service backlogs (informal homes, no piped water)", "FIND service"},
-      {{"cheap", "afford", "property value", "expensive", "house price"}, "Rank municipalities by median property value", "RANK mval"},
-      {{"dam level", "dams", "water level", "drought"}, "Rank dams in view, lowest first", "RANK dams"},
-      {{"capacity", "grid room", "connect", "free mw"}, "Rank substations by free grid capacity", "RANK cap"},
-      {{"solar", "pv"}, "Find places for a solar farm", "FIND solar"},
-      {{"data centre", "data center"}, "Find places for a data centre", "FIND data"},
-      {{"population", "people", "biggest"}, "Rank municipalities by people", "RANK mpop"},
-      {{"airport"}, "Rank airports in view", "RANK air"},
-      {{"compare", "side by side", "versus", " vs "}, "Compare municipalities side by side", "CMP"},
+      {{"unemploy", "jobless"}, "Rank wards by unemployment", "RANK wun"},
+      {{"unemploy", "jobs"}, "Colour municipalities by unemployment", "COL un"},
+      {{"income", "wealth", "rich", "poor", "poverty"}, "Rank municipalities by household income", "RANK minc"},
+      {{"income", "rich", "poor"}, "Rank wards by household income", "RANK winc"},
+      {{"income", "wealth"}, "Colour municipalities by income", "COL inc"},
+      {{"internet", "fibre", "connectivity"}, "Rank municipalities by homes with internet", "RANK mnet"},
+      {{"matric", "education", "school results", "skills"}, "Rank wards by adults with matric", "RANK wmat"},
+      {{"people", "population", "dense", "density", "crowded"}, "Rank suburbs by people", "RANK spop"},
+      {{"population", "people"}, "Rank wards by people", "RANK wpop"},
+      {{"density", "dense"}, "Rank suburbs by people per km\xc2\xb2", "RANK sden"},
+      {{"turnout", "voters", "voting"}, "Rank wards by turnout", "RANK wto"},
+      {{"dam", "dams", "water level", "drought", "reservoir"}, "Rank dams, lowest first", "RANK dams"},
+      {{"capacity", "grid room", "connection", "headroom", "spare"}, "Rank substations by free grid capacity", "RANK cap"},
+      {{"solar", "sun", "pv"}, "Rank municipalities by solar yield", "RANK mpv"},
+      {{"green drop", "sewage", "wastewater"}, "Rank municipalities by Green Drop score", "RANK mwsa"},
+      {{"airport", "flights"}, "Rank airports in view", "RANK air"},
+      {{"compare", "side by side", "versus", "vs"}, "Open Compare", "CMP"},
+      {{"find", "screen", "filter by"}, "Find places where\xe2\x80\xa6", "FIND"},
+      {{"peer", "similar", "like this"}, "Peers of the open municipality", "PEER"},
+      {{"history", "undo history", "steps"}, "History of your changes", "HIST"},
+      {{"keep", "pin card", "two cards", "side panel"}, "Keep the open card in view", "KEEP"},
       {{"report", "print", "pdf"}, "Save a report of the open card", "REPORT"},
-      {{"measure", "distance", "how far"}, "Measure on the map", "MEAS"},
-      {{"near", "close to", "nearby", "clinic", "hospital", "police"}, "What is nearby: towns, schools, clinics, dams", "NEAR"},
-      {{"undo", "history", "go back"}, "History of changes (undo, redo)", "HIST"},
-      {{"filter", "voltage", "turnout"}, "Filters: voltage, fuel, ward party, turnout, province", "FILTER"},
-      {{"watch", "alert"}, "The watchlist", "WL"},
-      {{"keep", "pin card", "two cards"}, "Keep this card while you open another", "KEEP"},
-      {{"check", "is this a good"}, "Check this place", "CHK"},
-      {{"plots", "erf", "stand", "valuation"}, "Topic: property plots and values", "PLOTS"},
-      {{"election", "vote", "ward"}, "Topic: votes and people", "VOTE"},
-      {{"substation", "power line", "eskom", "grid"}, "Topic: power and grid", "GRID"},
-  };
-  std::vector<Task> out;
-  for (const auto& t : table) {
-    for (const char* w : t.words) {
-      const std::string ws = w;
-      // a word in the query, or the query is the start of a task word ("unem")
-      if (q.find(ws) != std::string::npos || (q.size() >= 4 && ws.rfind(q, 0) == 0)) {
-        out.push_back({t.label, t.command, ws});
-        break;
+      {{"watch", "follow", "monitor", "alert"}, "Watch the open place", "WATCH"},
+      {{"near", "nearby", "around", "close to", "schools", "clinics", "hospitals", "police"}, "What is near the open place", "NEAR"},
+      {{"check", "what is here", "about this"}, "Check this spot", "CHK"},
+      {{"back", "previous view"}, "Go back to the previous map view", "BACK"},
+      {{"clear", "reset", "remove filters"}, "Clear every filter", "CLR"},
+      {{"help", "how do", "functions", "commands"}, "List every function", "HELP"},
+      {{"define", "definition", "meaning", "what is", "source of"}, "Explain a measure (DEF)", "DEF"}};
+  static const std::set<std::string> STOP = {"in", "of", "the", "a", "an", "by", "for", "show", "me", "list", "rank", "top", "best", "worst", "most",
+                                             "least", "highest", "lowest", "which", "what", "are", "is", "with", "and", "near me", "where"};
+  static const std::vector<std::string> KW = [] {
+    std::set<std::string> k;
+    for (const auto& x : I)
+      for (const char* w : x.words) {
+        std::istringstream in(w);
+        for (std::string p; in >> p;) k.insert(p);
       }
-    }
-    if (out.size() >= 3) break;
+    for (const char* w : {"race", "races", "suburb", "suburbs", "ward", "wards", "municipality", "municipalities", "municipal", "level", "levels", "price",
+                          "prices", "rate", "rates", "stands", "it", "map", "colour", "color", "rank", "ranking", "list"})
+      k.insert(w);
+    std::vector<std::string> v;
+    for (const auto& w : k)
+      if (w.size() >= 3) v.push_back(w);
+    return v;
+  }();
+  std::vector<std::string> words;
+  {
+    std::istringstream in(t);
+    for (std::string w; in >> w;) words.push_back(w);
   }
-  return out;
+  const auto pre = [](const std::string& x, const std::string& w) { return x.size() >= 3 && (x.rfind(w, 0) == 0 || (w.rfind(x, 0) == 0 && x.size() >= 4)); };
+  const auto has = [&](const char* re) { return t.find(re) != std::string::npos; };
+  const bool s_ward = has("ward"), s_sub = has("suburb"), s_mun = has("municipal") || has("town"), s_col = has("colour") || has("color") || has(" map") || t.rfind("map", 0) == 0;
+  struct O {
+    double score;
+    size_t i;
+    std::string rest;
+  };
+  std::vector<O> out;
+  for (size_t i = 0; i < I.size(); ++i) {
+    std::vector<std::string> used;
+    for (const char* wc : I[i].words) {
+      const std::string w = wc;
+      if (w.find(' ') != std::string::npos) {
+        if (t.find(w) != std::string::npos) {
+          std::istringstream in(w);
+          for (std::string p; in >> p;) used.push_back(p);
+        }
+      } else
+        for (const auto& x : words)
+          if (pre(x, w)) used.push_back(x);
+    }
+    if (used.empty()) continue;
+    std::string rest;
+    for (const auto& x : words) {
+      if (std::find(used.begin(), used.end(), x) != used.end() || STOP.count(x)) continue;
+      bool kw = false;
+      for (const auto& w : KW)
+        if (pre(x, w)) {
+          kw = true;
+          break;
+        }
+      if (kw) continue;
+      rest += (rest.empty() ? "" : " ") + x;
+    }
+    const std::string l = lower(I[i].label);
+    const bool subj = (s_ward && l.find("wards") != std::string::npos) || (s_sub && l.find("suburbs") != std::string::npos) ||
+                      (s_mun && l.find("municipalities") != std::string::npos) || (s_col && l.rfind("colour", 0) == 0);
+    out.push_back({double(used.size()) * 10 + (subj ? 5 : 0) - double(i) / 100, i, rest});
+  }
+  std::stable_sort(out.begin(), out.end(), [](const O& a, const O& b) { return a.score > b.score; });
+  std::vector<Task> res;
+  std::set<std::string> seen;
+  for (const auto& o : out) {
+    if (!seen.insert(I[o.i].label).second) continue;
+    res.push_back({I[o.i].label, I[o.i].command, o.rest});
+    if (res.size() >= 3) break;
+  }
+  return res;
+}
+
+// run a function-search row: with a place ("in durban") go there first, then run it (website part 25)
+void App::run_task(const Task& t) {
+  if (t.why.size() >= 3) {
+    run_command("GO " + t.why);
+    task_after_ = t.command;
+    task_at_ = ImGui::GetTime() + 2.2;
+  } else run_command(t.command);
+}
+
+void App::task_tick() {
+  if (task_after_.empty() || ImGui::GetTime() < task_at_) return;
+  if (cam_.zoom > 10.5 && !fly_) fly_to(geo::lon_of(cam_.cx), geo::lat_of(cam_.cy), 10.5);
+  const std::string c = task_after_;
+  task_after_.clear();
+  run_command(c);
 }
 
 }  // namespace gsa

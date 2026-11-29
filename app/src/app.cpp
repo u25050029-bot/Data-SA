@@ -631,6 +631,7 @@ void App::poll_async() {
   poll_ana();
   ana_tick();
   rx_poll();
+  task_tick();
   if (!mon_checked_ && fdata_ && ImGui::GetFrameCount() % 30 == 0) mon_check();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     if (auto j = fdata_req_.get()) {
@@ -921,6 +922,10 @@ void App::fly_to(double lon, double lat, double zoom) {
   to.zoom = zoom;
   const double off = ((free_left() + free_right()) / 2 - cam_.w / 2.0) / to.scale();
   fly_on_load_.clear();  // a newer fly wins over an area card's fly once its outline loads
+  if (back_.empty() || std::hypot(back_.back()[0] - cam_.cx, back_.back()[1] - cam_.cy) > 1e-7 || back_.back()[2] != cam_.zoom) {
+    back_.push_back({cam_.cx, cam_.cy, cam_.zoom});
+    if (back_.size() > 30) back_.erase(back_.begin());
+  }
   zoom_goal_.reset();
   fling_vx_ = fling_vy_ = 0;
   fly_ = Fly{now_s(), 0.7, cam_, geo::mx(lon) - off, geo::my(lat), zoom};
@@ -1346,6 +1351,36 @@ bool App::run_command(const std::string& line) {
     open_near(lon, lat, km, cards_.back().kind == Card::Home ? "Map centre" : label);
   } else if (c == "TR" || c == "FAIL" || c == "FEED" || c == "PATH" || c == "WI" || c == "ANA") {
     ana_command(c, a);
+  } else if (c == "BACK") {  // the previous map view
+    if (back_.empty()) toast("No earlier view");
+    else {
+      const auto v = back_.back();
+      back_.pop_back();
+      fly_on_load_.clear();
+      zoom_goal_.reset();
+      fling_vx_ = fling_vy_ = 0;
+      fly_ = Fly{now_s(), 0.7, cam_, v[0], v[1], v[2]};
+    }
+  } else if (c == "DEF") {  // website part 28: what a number means, its source and year
+    if (!webcards_.is_object() || !webcards_.contains("defs")) {
+      webcard("");
+      toast("Definitions are still loading. Try again in a moment.");
+      return true;
+    }
+    std::string q = a, names;
+    std::transform(q.begin(), q.end(), q.begin(), ::tolower);
+    const json* hit = nullptr;
+    for (const auto& d : webcards_["defs"]) {
+      const std::string n = d[0].get<std::string>();
+      names += (names.empty() ? "" : ", ") + n;
+      std::string ln = n, lt = d[1].get<std::string>();
+      std::transform(ln.begin(), ln.end(), ln.begin(), ::tolower);
+      std::transform(lt.begin(), lt.end(), lt.begin(), ::tolower);
+      if (!hit && !q.empty() && (ln.find(q) != std::string::npos || lt.find(q) != std::string::npos)) hit = &d;
+    }
+    if (q.empty()) toast("Type DEF and a measure, for example DEF income. Defined: " + names);
+    else if (hit) toast((*hit)[0].get<std::string>() + ". " + (*hit)[1].get<std::string>(), 9);
+    else toast("No definition for \"" + a + "\". Defined: " + names);
   } else if (c == "REACH" && !a.empty()) {  // REACH [car|transit|walk|cycle] [minutes] [lat, lon]
     std::string q = a;
     for (auto& ch : q) ch = ch == ',' ? ' ' : char(std::tolower(static_cast<unsigned char>(ch)));

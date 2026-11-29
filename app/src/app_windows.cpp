@@ -385,15 +385,25 @@ void App::ui_quick(float bx, float by) {
 
 void App::ui_layer_extras(const layers::Def& d, float rw) {
   const std::string id = d.id;
-  const auto* o = layers::option_for(id);
   const std::string cur = lstate_.opt(id);
   auto* dl = ImGui::GetWindowDrawList();
-  if (o) {
+  // a layer's option chips; the year slider has three groups, each under its heading as on the website
+  std::vector<std::string> oids = {id};
+  if (id == "x:tl") oids = {"x:tl", "x:tl:air", "x:tl:water"};
+  for (const auto& oid : oids) {
+    const auto* o = layers::option_for(oid);
+    if (!o) continue;
+    const std::string ocur = lstate_.opt(oid);
     ImGui::Indent(8);
+    if (oids.size() > 1) {
+      ImGui::PushFont(font_mono_);
+      ImGui::TextColored(col(kMuted), "%s", o->title);
+      ImGui::PopFont();
+    }
     ImGui::PushFont(font_mono_);
     float lx = 0;
     for (const auto& [v, label] : o->values) {
-      const bool on = o->kind == layers::LayerOption::Set ? cur.find(v) != std::string::npos : cur == v;
+      const bool on = o->kind == layers::LayerOption::Set ? ocur.find(v) != std::string::npos : ocur == v;
       const float cw = font_mono_->CalcTextSizeA(font_mono_->FontSize, FLT_MAX, 0, label).x + 14;
       if (lx > 0 && lx + cw < rw - 16) ImGui::SameLine(0, 4);
       else lx = 0;
@@ -402,11 +412,11 @@ void App::ui_layer_extras(const layers::Def& d, float rw) {
       if (chip(label, on, ImVec2(cw, 22))) {
         std::string nv = v;
         if (o->kind == layers::LayerOption::Set) {
-          nv = cur;
+          nv = ocur;
           if (on) nv.erase(nv.find(v), std::string(v).size());
           else nv += v;
         }
-        lstate_.opts[id] = nv;
+        lstate_.opts[oid] = nv;
         apply_layers();
       }
       ImGui::PopID();

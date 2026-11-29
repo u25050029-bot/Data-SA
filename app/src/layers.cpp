@@ -163,7 +163,10 @@ const std::vector<LayerOption>& layer_options() {
       {K::Colour, "x:gbif", "Wildlife sightings", {{"rec", "All records"}, {"thr", "Threatened species"}}, "rec"},
       {K::Colour, "x:npe", "2024 national vote", {{"win", "Winner"}, {"chg", "Changed by 2026"}, {"turn", "Turnout"}}, "win"},
       {K::Colour, "x:wvt", "Values \xc3\x97 turnout", {{"all", "All wards"}, {"lh", "Lowest values, highest turnout"}}, "all"},
-      {K::Set, "x:tl", "Through the years \xc2\xb7 show", {{"p", "Power stations"}, {"r", "Solar and wind"}, {"x", "Old borders"}}, "px"},
+      {K::Set, "x:tl", "Through the years \xc2\xb7 show", {{"b", "Built-up"}, {"p", "Power stations"}, {"r", "Solar and wind"}, {"x", "Old borders"}}, "bpx"},
+      // the year slider's image layers (website tla / tlw): picked like a colour option, shown under x:tl
+      {K::Colour, "x:tl:air", "Air from space", {{"off", "Off"}, {"no2", "NO\xe2\x82\x82"}, {"ch4", "Methane"}}, "off"},
+      {K::Colour, "x:tl:water", "Surface water", {{"off", "Off"}, {"occ", "How often wet"}, {"chg", "Change since 1984"}}, "off"},
   };
   return o;
 }
@@ -325,6 +328,25 @@ bool pass_ward(const Filters& f, const std::string& party, double turnout, const
 
 bool is_plot_pack(const std::string& id) { return id == "parcels" || id.rfind("parcels-", 0) == 0; }
 
+// the year slider's image packs for the state, bottom first: surface water, built-up area for the latest year
+// at or before the slider, then the air image for that year (website tlLow)
+std::vector<std::string> tl_rasters(const State& s) {
+  std::vector<std::string> r;
+  if (!s.shows("x:tl")) return r;
+  const std::string w = s.opt("x:tl:water"), a = s.opt("x:tl:air"), parts = s.opt("x:tl");
+  if (w == "occ") r.push_back("raster-tlwocc");
+  if (w == "chg") r.push_back("raster-tlwchg");
+  if (parts.find('b') != std::string::npos) {
+    int by = 0;
+    for (int y = 1975; y <= 2030; y += 5)
+      if (y <= s.year) by = y;
+    if (by) r.push_back("raster-tlb" + std::to_string(by));
+  }
+  if (a == "no2" && s.year >= 2018 && s.year <= 2026) r.push_back("raster-tln" + std::to_string(s.year));
+  if (a == "ch4" && s.year >= 2024 && s.year <= 2026) r.push_back("raster-tlc" + std::to_string(s.year));
+  return r;
+}
+
 std::string raster_pack(const std::string& id) {
   static const std::set<std::string> raster = {"relief", "x:fire", "x:flood", "x:ships", "x:farms", "x:rain12", "x:rainn",
                                              "x:pvout", "x:ghi", "x:roof"};
@@ -339,6 +361,8 @@ float raster_opacity(const std::string& pack, double z) {
   // until a field pack ships
   if (pack == "raster-farms") return 0.9f;
   if (pack == "raster-ships") return 0.7f;
+  if (pack.rfind("raster-tln", 0) == 0 || pack.rfind("raster-tlc", 0) == 0) return 0.75f;  // year slider: air
+  if (pack.rfind("raster-tl", 0) == 0) return 0.9f;                                         // built-up, surface water
   if (pack == "raster-fire") return z > 10 ? 0.6f : 0.85f;
   if (pack == "raster-rain12" || pack == "raster-rainn") return z > 10 ? 0.45f : z > 8 ? 0.65f : 0.85f;
   if (pack == "raster-pvout" || pack == "raster-ghi" || pack == "raster-roof") return z > 10 ? 0.5f : 0.8f;
@@ -386,6 +410,8 @@ std::set<std::string> packs_needed(const State& s, const std::map<std::string, s
     }
   }
   if (s.terrain && pack_layers.count("raster-relief")) want.insert("raster-relief");
+  for (const auto& rp : tl_rasters(s))
+    if (pack_layers.count(rp)) want.insert(rp);
   return want;
 }
 
@@ -410,6 +436,8 @@ MapStyle map_style(const State& s) {
     const std::string& id = *it;
     if (!s.shows(id)) continue;
     if (const auto rp = raster_pack(id); !rp.empty()) m.rasters.push_back(rp);
+    if (id == "x:tl")
+      for (const auto& rp : tl_rasters(s)) m.rasters.push_back(rp);
     if (id == "c:ward") {
       m.extra.push_back({Extra::Party, "wards", Swatch::Fill, 0});
       continue;

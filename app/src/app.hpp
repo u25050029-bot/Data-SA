@@ -218,6 +218,11 @@ class App {
     std::string label, command, why;
   };
   std::vector<Task> tasks_for(const std::string& q) const;
+  void run_task(const Task& t);
+  void task_tick();
+  std::string task_after_;
+  double task_at_ = 0;
+  std::vector<std::array<double, 3>> back_;  // BACK: earlier map views (centre x, y, zoom)
   // ---- live planes and ships (app_live.cpp), from the back-end's /v1/live
   struct LiveItem {
     std::string kind, id, name;  // kind: plane or ship

@@ -103,6 +103,7 @@ struct LayerOption {
 };
 const std::vector<LayerOption>& layer_options();
 const LayerOption* option_for(const std::string& id);
+std::vector<std::string> tl_rasters(const State& s);  // year slider image packs, bottom first
 
 struct Extra {
   enum Mode { Auto, Outline, Party, Plots } mode = Auto;

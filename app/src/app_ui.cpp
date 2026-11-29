@@ -435,7 +435,7 @@ void App::ui_search(float x, float y, float w, bool asof_line) {
       ImGui::SetWindowFocus(nullptr);
     } else if (const auto t = tasks_for(line); !t.empty()) {
       query_[0] = 0;
-      run_command(t[0].command);
+      run_task(t[0]);
       ImGui::SetWindowFocus(nullptr);
     } else {
       toast("Nothing found for " + line);
@@ -488,25 +488,31 @@ bool App::ui_results() {
     const auto tasks = tasks_for(q);
     if (!tasks.empty()) {
       ImGui::PushFont(font_mono_);
-      ImGui::TextColored(col(kMuted), "DO");
+      ImGui::TextColored(col(kMuted), "DO THIS");
       ImGui::PopFont();
       for (size_t i = 0; i < tasks.size(); ++i) {
         ImGui::PushID(int(i) + 500);
         const ImVec2 p = ImGui::GetCursorScreenPos();
         if (ImGui::Selectable("##t", false, 0, ImVec2(0, 26))) {
-          const std::string cmd = tasks[i].command;
+          const Task tk = tasks[i];
           query_[0] = 0;
           hits_.clear();
-          run_command(cmd);
+          run_task(tk);
           ImGui::PopID();
           break;
         }
         auto* dl = ImGui::GetWindowDrawList();
-        const std::string code = tasks[i].command.substr(0, tasks[i].command.find(' '));
-        const ImVec2 ts = font_mono_->CalcTextSizeA(10, FLT_MAX, 0, code.c_str());
-        dl->AddRect(ImVec2(p.x, p.y + 5), ImVec2(p.x + ts.x + 10, p.y + 19), u32(kAccent), 3);
-        dl->AddText(font_mono_, 10, ImVec2(p.x + 5, p.y + 6), u32(kAccent), code.c_str());
-        dl->AddText(ImVec2(p.x + ts.x + 18, p.y + 4), u32(kInk), tasks[i].label.c_str());
+        // website: a play mark, the label, and "in <place>" when the words name one
+        dl->AddTriangleFilled(ImVec2(p.x + 4, p.y + 7), ImVec2(p.x + 4, p.y + 19), ImVec2(p.x + 13, p.y + 13), u32(kAccent));
+        dl->AddText(ImVec2(p.x + 22, p.y + 4), u32(kInk), tasks[i].label.c_str());
+        if (!tasks[i].why.empty()) {
+          const float lw = ImGui::CalcTextSize(tasks[i].label.c_str()).x;
+          dl->AddText(ImVec2(p.x + 28 + lw, p.y + 4), u32(kMuted), ("in " + tasks[i].why).c_str());
+        }
+        if (i == 0 && hits_.empty()) {
+          const float ew = font_mono_->CalcTextSizeA(10, FLT_MAX, 0, "Enter").x;
+          dl->AddText(font_mono_, 10, ImVec2(p.x + ImGui::GetContentRegionAvail().x - ew - 4, p.y + 7), u32(kFaint), "Enter");
+        }
         ImGui::PopID();
       }
       ImGui::Spacing();
