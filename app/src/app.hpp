@@ -532,6 +532,8 @@ class App {
   std::string rank_q_;  // Search this list
   int rank_focus_ = -1, rank_more_ = 0;
   std::string rank_hover_, rank_hover_ward_;  // the row under the pointer or keyboard: outlined on the map
+  void cmp_names(const std::string& names);  // CMP stellenbosch, george (website part 56)
+  std::string cmp_names_wait_;               // asked before the Find data loaded
   std::vector<std::string> cmp_wards_;        // Compare wards (ui21)
   std::string dock_card_;                     // the card the dock last folded for
   float rail_h() const;  // the rail's height when docked to the top or bottom, else 0

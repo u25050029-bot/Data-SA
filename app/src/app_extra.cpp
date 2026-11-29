@@ -231,6 +231,106 @@ void App::cmp_add(const std::string& code) {
   toast("Added to Compare (" + std::to_string(cmp_.size()) + " of 4)");
 }
 
+// CMP with names (website part 56): fills Compare with up to 4 municipalities. Matching ignores case, accents
+// and "local", "municipality", "city of"; exact, then starts-with, then a whole word, then contains.
+void App::cmp_names(const std::string& names) {
+  if (!fdata_) {
+    cmp_names_wait_ = names;
+    toast("Loading the Find data ...");
+    return;
+  }
+  const auto norm = [](const std::string& src) {
+    std::string t = src;
+    // fold common accented letters (UTF-8 Latin-1 supplement) to ASCII
+    static const std::pair<const char*, char> acc[] = {{"\xc3\xa0", 'a'}, {"\xc3\xa1", 'a'}, {"\xc3\xa2", 'a'}, {"\xc3\xa4", 'a'},
+        {"\xc3\xa8", 'e'}, {"\xc3\xa9", 'e'}, {"\xc3\xaa", 'e'}, {"\xc3\xab", 'e'}, {"\xc3\xae", 'i'}, {"\xc3\xaf", 'i'},
+        {"\xc3\xb4", 'o'}, {"\xc3\xb6", 'o'}, {"\xc3\xbb", 'u'}, {"\xc3\xbc", 'u'}, {"\xc3\xa7", 'c'}};
+    for (const auto& [u, c] : acc)
+      for (size_t i; (i = t.find(u)) != std::string::npos;) t.replace(i, 2, 1, c);
+    std::string o;
+    for (char ch : t) o += std::isalnum(static_cast<unsigned char>(ch)) ? char(std::tolower(static_cast<unsigned char>(ch))) : ' ';
+    std::vector<std::string> w;
+    std::string cur;
+    std::istringstream ss(o);
+    std::string out;
+    std::vector<std::string> words;
+    while (ss >> cur) words.push_back(cur);
+    for (size_t i = 0; i < words.size(); ++i) {
+      const auto& x = words[i];
+      if (x == "local" || x == "metropolitan" || x == "district" || x == "municipality") continue;
+      if (x == "city" && i + 1 < words.size() && words[i + 1] == "of") {
+        ++i;
+        continue;
+      }
+      out += (out.empty() ? "" : " ") + x;
+    }
+    return out;
+  };
+  // split on , ; & "vs" "versus" "and"
+  std::vector<std::string> parts;
+  {
+    std::string t = names;
+    for (char& ch : t)
+      if (ch == ',' || ch == ';' || ch == '&') ch = '\x01';
+    std::istringstream ss(t);
+    std::string w, cur;
+    auto flush = [&] {
+      while (!cur.empty() && cur.back() == ' ') cur.pop_back();
+      if (!cur.empty()) parts.push_back(cur);
+      cur.clear();
+    };
+    std::string tok;
+    for (char ch : t + "\x01") {
+      if (ch == '\x01' || ch == ' ') {
+        std::string l = tok;
+        for (char& c2 : l) c2 = char(std::tolower(static_cast<unsigned char>(c2)));
+        if (l == "vs" || l == "vs." || l == "versus" || l == "and") flush();
+        else if (!tok.empty()) cur += (cur.empty() ? "" : " ") + tok;
+        tok.clear();
+        if (ch == '\x01') flush();
+      } else tok += ch;
+    }
+  }
+  const auto& ms = fdata_->munis;
+  const auto find = [&](const std::string& name) -> const find::Muni* {
+    const std::string v = norm(name);
+    if (v.empty()) return nullptr;
+    for (const auto& m : ms) if (norm(m.name) == v) return &m;
+    for (const auto& m : ms) if (norm(m.name).rfind(v, 0) == 0) return &m;
+    for (const auto& m : ms) {
+      std::istringstream ss(norm(m.name));
+      for (std::string w; ss >> w;) if (w == v) return &m;
+    }
+    for (const auto& m : ms) if (norm(m.name).find(v) != std::string::npos) return &m;
+    return nullptr;
+  };
+  std::vector<std::string> codes, got, miss;
+  for (const auto& p : parts) {
+    const auto* m = find(p);
+    if (!m) miss.push_back(p);
+    else if (std::find(codes.begin(), codes.end(), m->code) == codes.end()) {
+      codes.push_back(m->code);
+      got.push_back(m->name);
+    }
+  }
+  const auto join = [](const std::vector<std::string>& v, size_t n) {
+    std::string o;
+    for (size_t i = 0; i < v.size() && i < n; ++i) o += (i ? ", " : "") + v[i];
+    return o;
+  };
+  if (codes.empty()) {
+    toast("No municipality called " + join(miss, 99));
+    return;
+  }
+  cmp_wards_.clear();
+  cmp_.assign(codes.begin(), codes.begin() + long(std::min<size_t>(4, codes.size())));
+  find_tab_ = 2;
+  panel_ = Panel::Find;
+  side_open_ = true;
+  toast("Comparing " + join(got, 4) + (miss.empty() ? "" : " \xc2\xb7 not found: " + join(miss, 99)) +
+        (codes.size() > 4 ? " \xc2\xb7 only the first 4 fit" : ""));
+}
+
 void App::ui_compare() {
   if (!cmp_wards_.empty()) {
     ui_compare_wards();

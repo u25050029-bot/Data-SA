@@ -389,12 +389,37 @@ void App::ui_quick(float bx, float by) {
       {"Landmarks", lstate_.landmarks, [this] { lstate_.landmarks = !lstate_.landmarks; apply_layers(); save_settings(); }, avail_.count("pois") != 0},
       {"Street names", lstate_.street_names, [this] { lstate_.street_names = !lstate_.street_names; apply_layers(); save_settings(); }, true},
   };
-  // a row of chips to the left of the map buttons, as on the website
-  float tw = 40;
-  for (const auto& t : ts) tw += ImGui::CalcTextSize(t.label).x + 22;
+  // a row of chips to the left of the map buttons, as on the website; when it wraps the rows are balanced
+  // (the narrowest strip with the same number of rows, so no lone last chip: website patch_mtfit99)
+  std::vector<float> cws;
+  for (const auto& t : ts) cws.push_back(ImGui::CalcTextSize(t.label).x + 16);
+  const auto rows_for = [&](float width) {
+    int r = 1;
+    float x = 36;
+    for (const float cw : cws) {
+      if (x + cw > width - 8 && x > 36) {
+        ++r;
+        x = 36;
+      }
+      x += cw + 5;
+    }
+    return r;
+  };
+  float tw = 44;
+  for (const float cw : cws) tw += cw + 5;
   const float maxw = std::max(240.0f, bx - free_left() - 24);
-  const int rows = tw > maxw ? 2 : 1;
-  const float w = rows == 2 ? std::min(maxw, tw / 2 + 80) : tw, h = rows == 2 ? 70.0f : 40.0f;
+  const int rows = rows_for(std::min(tw, maxw));
+  float w = std::min(tw, maxw);
+  if (rows > 1) {
+    float lo = 120, hi = w;
+    for (int it = 0; it < 24; ++it) {
+      const float mid = (lo + hi) / 2;
+      if (rows_for(mid) <= rows) hi = mid;
+      else lo = mid;
+    }
+    w = std::ceil(hi) + 1;
+  }
+  const float h = 10.0f + 30.0f * float(rows);
   ImGui::SetNextWindowPos(ImVec2(bx - w - 8, by + 18 - h));
   ImGui::SetNextWindowSize(ImVec2(w, h));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 7));
@@ -406,11 +431,11 @@ void App::ui_quick(float bx, float by) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextColored(col(kMuted), "MAP");
   ImGui::PopFont();
-  float x = ImGui::GetCursorPosX() + 34;
+  float x = 36;
   ImGui::SameLine(36);
   for (auto& t : ts) {
     const float cw = ImGui::CalcTextSize(t.label).x + 16;
-    if (x + cw > w - 8) {
+    if (x + cw > w - 8 && x > 36) {
       ImGui::NewLine();
       ImGui::SetCursorPosX(36);
       x = 36;

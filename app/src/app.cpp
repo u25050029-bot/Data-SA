@@ -660,6 +660,7 @@ void App::poll_async() {
         set_filter(filter_);  // provinces need the municipality list
         if (!find_toast_.empty()) toast(find_toast_ + ": " + std::to_string(fpass_.size()) + " municipalities match");
         find_toast_.clear();
+        if (!cmp_names_wait_.empty()) cmp_names(std::exchange(cmp_names_wait_, std::string()));
       } catch (const std::exception& e) {
         toast(std::string("Find data unreadable: ") + e.what());
       }
@@ -1369,6 +1370,8 @@ bool App::run_command(const std::string& line) {
     open_near(lon, lat, km, cards_.back().kind == Card::Home ? "Map centre" : label);
   } else if (c == "TR" || c == "FAIL" || c == "FEED" || c == "PATH" || c == "WI" || c == "ANA") {
     ana_command(c, a);
+  } else if (c == "CMP" && !a.empty()) {  // website part 56: CMP takes names
+    cmp_names(a);
   } else if (c == "3D") {  // terrain and tilt
     pitch_target_ = cam_.pitch > 1 ? 0 : 50;
     if (pitch_target_ > 0 && !lstate_.terrain && avail_.count("relief")) {
