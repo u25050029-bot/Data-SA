@@ -32,7 +32,7 @@ endforeach()
 add_custom_target(gsa_shaders DEPENDS ${GSA_SHADER_HEADERS})
 
 # Everything but main and the window, so tests can link it without a GPU.
-add_library(gsa_app_core STATIC src/mvt.cpp src/gsb.cpp src/mesh.cpp src/style.cpp src/api_client.cpp src/tiles.cpp src/backend_process.cpp src/layers.cpp src/commands.cpp src/settings.cpp src/find.cpp src/measure.cpp
+add_library(gsa_app_core STATIC src/mvt.cpp src/gsb.cpp src/mesh.cpp src/style.cpp src/api_client.cpp src/tiles.cpp src/backend_process.cpp src/layers.cpp src/commands.cpp src/settings.cpp src/find.cpp src/measure.cpp src/elev.cpp
   src/text/atlas.cpp src/text/labels.cpp src/map_labels.cpp)
 target_include_directories(gsa_app_core PUBLIC src)
 target_link_libraries(gsa_app_core PUBLIC gsa_common nlohmann_json::nlohmann_json httplib::httplib protozero::protozero

@@ -200,7 +200,10 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
   if (opt_.spot) open_spot(opt_.spot->first, opt_.spot->second);
   if (const auto colon = opt_.measure.find(':'); colon != std::string::npos) {
     const std::string mode = opt_.measure.substr(0, colon);
-    measure_mode_ = mode == "area" ? measure::Mode::Area : mode == "circle" ? measure::Mode::Circle : measure::Mode::Path;
+    measure_mode_ = mode == "area" ? measure::Mode::Area : mode == "circle" ? measure::Mode::Circle
+                    : mode.rfind("route", 0) == 0 ? measure::Mode::Route : measure::Mode::Path;
+    if (mode == "route-walk") ms_rmode_ = 1;
+    if (mode == "route-cycle") ms_rmode_ = 2;
     std::vector<double> v;
     std::string rest = opt_.measure.substr(colon + 1);
     for (size_t at = 0; at < rest.size();) {
@@ -266,8 +269,10 @@ void App::init_imgui() {
   const float scale = std::max(1.0f, sx);
 
   const fs::path fonts = fs::path(opt_.assets_dir) / "fonts";
-  // Latin plus the few symbols the interface uses (middle dot, arrows, multiplication sign, ellipsis)
-  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2013, 0x2026, 0x2190, 0x2193, 0x2212, 0x2212, 0x203A, 0x203A, 0x25B2, 0x25BE, 0};
+  // Latin, Latin Extended (place, school and party names: e, s, z, l with accents), super- and subscripts (NO2, m2),
+  // and the symbols the interface uses (dashes, middle dot, ellipsis, arrows, minus, >=, triangles, ticks and crosses)
+  static const ImWchar ranges[] = {0x0020, 0x024F, 0x1E00, 0x1EFF, 0x2010, 0x2027, 0x2030, 0x203A, 0x2070, 0x209F, 0x20AC, 0x20AC,
+                                   0x2122, 0x2122, 0x2190, 0x21FF, 0x2212, 0x2212, 0x2260, 0x2265, 0x25A0, 0x25FF, 0x2713, 0x2715, 0};
   auto load = [&](const char* file, float px) -> ImFont* {
     const auto p = fonts / file;
     if (fs::exists(p)) return io.Fonts->AddFontFromFileTTF(p.string().c_str(), px * scale, nullptr, ranges);
@@ -570,7 +575,7 @@ void App::frame() {
   // scripted screenshot: wait until no tiles are missing or in flight and areas have loaded
   const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
-                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !rx_job_.valid() && !rx_lim_job_.valid() && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
+                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !rx_job_.valid() && !rx_lim_job_.valid() && !ms_route_job_.valid() && !ms_prof_job_.valid() && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
                     std::none_of(card_parts_req_.begin(), card_parts_req_.end(), [](const auto& f) { return f.second.valid(); });
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
   if (idle && prof_.t_settled == 0) prof_.t_settled = now_s();
@@ -640,6 +645,7 @@ void App::poll_async() {
   poll_ana();
   ana_tick();
   rx_poll();
+  ms_poll();
   task_tick();
   if (!mon_checked_ && fdata_ && ImGui::GetFrameCount() % 30 == 0) mon_check();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {

@@ -7,6 +7,7 @@
 // runs off the UI thread and the card shows "Loading roads..." meanwhile.
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -408,10 +409,13 @@ struct SearchOpt {
   std::vector<RouteUse> routes;
   std::vector<uint8_t> taxi_board;
   double taxi_wait = 0;
+  bool prev = false;  // keep the edge each node was reached by (Measure routes)
+  int target = -1;    // stop once this node is settled
 };
 struct SearchRes {
   std::vector<double> dist;
   std::vector<std::array<double, 3>> seeds;
+  std::vector<int> pe;  // with SearchOpt::prev: the adjacency entry (edge, ~edge when backwards) that reached the node
   int N = 0;
   bool taxi = false;
   double t(int v) const { return std::min(dist[size_t(v)], taxi ? dist[size_t(N + v)] : INFINITY); }
@@ -431,6 +435,7 @@ SearchRes search(const Graph& G, const SearchOpt& o) {
   R.N = N;
   R.taxi = TX;
   R.dist.assign(size_t(NS), INFINITY);
+  if (o.prev) R.pe.assign(size_t(N), std::numeric_limits<int>::min());
   Heap H;
   for (const auto& s : o.starts)
     if (s.t < R.dist[size_t(s.v)]) {
@@ -453,7 +458,7 @@ SearchRes search(const Graph& G, const SearchOpt& o) {
   while (!H.empty()) {
     const auto [du, u] = H.pop();
     if (du > R.dist[size_t(u)]) continue;
-    if (du > o.budget) break;
+    if (du > o.budget || u == o.target) break;
     if (u < N) {
       for (uint32_t q = G.off[size_t(u)]; q < G.off[size_t(u) + 1]; ++q) {
         const int a = G.adj[q];
@@ -461,7 +466,9 @@ SearchRes search(const Graph& G, const SearchOpt& o) {
         const size_t j = size_t(back ? ~a : a);
         const double c = cost(G, o.mode, j, back, o.tod);
         if (c < 0) continue;
-        relax(back ? G.ea[j] : G.eb[j], du + c);
+        const int w = back ? G.ea[j] : G.eb[j];
+        if (o.prev && du + c < R.dist[size_t(w)]) R.pe[size_t(w)] = a;
+        relax(w, du + c);
       }
       if (TX && o.taxi_board[size_t(u)]) relax(N + u, du + o.taxi_wait);
       if (o.transit)
@@ -1445,6 +1452,227 @@ void App::ui_chord() {
   dl->AddRectFilled(a, b, u32(kPanel, 0.97f), 6);
   dl->AddRect(a, b, u32(kLine), 6);
   dl->AddText(ImVec2(a.x + 14, a.y + 7), u32(kInk), t);
+}
+
+
+// ------------------------------------------------------------------ Measure along roads, elevation profile (website Measure v2)
+
+std::vector<measure::LonLat> App::ms_path() const {
+  if (measure_mode_ == measure::Mode::Route && !ms_route_.path.empty() && !ms_route_.pending) return ms_route_.path;
+  return measure_ll();
+}
+
+std::string App::ms_summary() const {
+  const auto ll = measure_ll();
+  if (measure_mode_ != measure::Mode::Route || !ms_route_.ok) return measure::summary(measure_mode_ == measure::Mode::Route ? measure::Mode::Path : measure_mode_, ll);
+  std::string t = measure::fmt_dist(ms_route_.len) + (ms_route_.straight == ms_route_.legs ? " straight line" : ms_rmode_ == 0 ? " by road" : " by path");
+  if (ms_route_.time > 0) t += " \xc2\xb7 about " + measure::fmt_time(ms_route_.time) + (ms_rmode_ == 0 ? " driving" : " walking");
+  return t;
+}
+
+void App::ms_route_run() {
+  const auto pts = measure_ll();
+  if (pts.size() < 2) {
+    ms_route_ = {};
+    return;
+  }
+  if (!rx_) {
+    rx_ = std::make_shared<Reach>();
+    rx_->endpoint = opt_.endpoint;
+  }
+  const int gen = ++ms_gen_;
+  ms_route_ = {};
+  ms_route_.gen = gen;
+  ms_route_.pending = true;
+  ms_route_.path = pts;
+  ms_route_.len = measure::length(pts);
+  ms_prof_ = {};
+  const rx::Mode mode = ms_rmode_ == 1 ? rx::Walk : ms_rmode_ == 2 ? rx::Bike : rx::Car;
+  auto sh = rx_;
+  ms_route_job_ = std::async(std::launch::async, [sh, pts, mode, gen]() {
+    api::Client c(sh->endpoint);
+    // the road tiles within 3 km of every point, and the national major roads for long legs (website msGraphFor)
+    std::vector<std::string> keys;
+    double span = 0;
+    for (size_t i = 0; i < pts.size(); ++i) {
+      for (const auto& k : rx::tiles_around(pts[i][0], pts[i][1], 3000))
+        if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+      if (i) span = std::max(span, measure::metres(pts[i - 1], pts[i]));
+    }
+    if (keys.size() > 30) keys.resize(30);
+    if (span > 15000) keys.push_back("major");
+    std::vector<std::shared_ptr<const rx::Tile>> tiles;
+    for (const auto& k : keys)
+      if (auto t = sh->tile(c, k)) tiles.push_back(t);
+    MsRoute R;
+    R.gen = gen;
+    R.legs = int(pts.size()) - 1;
+    R.ok = true;
+    const auto straight = [&](size_t i) {
+      R.path.push_back(pts[i - 1]);
+      R.path.push_back(pts[i]);
+      R.len += measure::metres(pts[i - 1], pts[i]);
+      ++R.straight;
+    };
+    if (tiles.empty()) {
+      for (size_t i = 1; i < pts.size(); ++i) straight(i);
+      return R;
+    }
+    const rx::Graph G = rx::build(tiles);
+    const rx::Spatial S = rx::spatial(G, mode);
+    for (size_t i = 1; i < pts.size(); ++i) {
+      const auto a = rx::snap(G, S, pts[i - 1][0], pts[i - 1][1], 800), b = rx::snap(G, S, pts[i][0], pts[i][1], 800);
+      if (a.v < 0 || b.v < 0) {
+        straight(i);
+        continue;
+      }
+      rx::SearchOpt o;
+      o.mode = mode;
+      o.tod = rx::Day;
+      o.budget = 6 * 3600;
+      o.starts = {{a.v, 0}};
+      o.prev = true;
+      o.target = b.v;
+      const auto r = rx::search(G, o);
+      if (!(r.dist[size_t(b.v)] < INFINITY)) {
+        straight(i);
+        continue;
+      }
+      R.time += r.dist[size_t(b.v)];
+      R.path.push_back(pts[i - 1]);
+      R.len += a.m;
+      std::vector<int> seq;  // adjacency entries from a to b
+      for (int v = b.v; v != a.v && r.pe[size_t(v)] != std::numeric_limits<int>::min();) {
+        const int e = r.pe[size_t(v)];
+        seq.push_back(e);
+        const size_t j = size_t(e < 0 ? ~e : e);
+        v = e < 0 ? G.eb[j] : G.ea[j];
+      }
+      std::reverse(seq.begin(), seq.end());
+      for (const int e : seq) {
+        const size_t j = size_t(e < 0 ? ~e : e);
+        auto P = rx::edge_path(G, j);
+        if (e < 0) std::reverse(P.begin(), P.end());
+        R.path.insert(R.path.end(), P.begin() + (R.path.empty() ? 0 : 1), P.end());
+        R.len += G.len[j];
+      }
+      R.path.push_back(pts[i]);
+      R.len += b.m;
+    }
+    return R;
+  });
+}
+
+void App::ms_prof_run() {
+  const auto P = ms_path();
+  if (P.size() < 2) return;
+  if (!elev_) elev_ = std::make_shared<elev::Store>(opt_.endpoint);
+  const int gen = ms_gen_;
+  ms_prof_ = {};
+  ms_prof_.gen = gen;
+  ms_prof_.st = 1;
+  auto ev = elev_;
+  ms_prof_job_ = std::async(std::launch::async, [ev, P, gen]() {
+    MsProf out;
+    out.gen = gen;
+    int z = 10;
+    out.S = measure::profile_points(P, z);
+    for (auto& s : out.S)
+      if (const auto h = ev->height(s.c[0], s.c[1], z)) s.h = *h;
+    out.p = measure::profile_stats(out.S);
+    out.st = out.p.any ? 3 : 2;
+    return out;
+  });
+}
+
+void App::ms_poll() {
+  // a point added or removed, another mode: route again, and read the profile once the line is finished
+  std::string sig = std::to_string(int(measure_mode_)) + "|" + std::to_string(ms_rmode_) + "|" + (measuring_ ? "1" : "0");
+  for (const auto& [x, y] : measure_) sig += "|" + std::to_string(x) + "," + std::to_string(y);
+  if (sig != ms_sig_) {
+    ms_sig_ = sig;
+    ++ms_gen_;
+    ms_route_ = {};
+    ms_prof_ = {};
+    if (measuring_ && measure_mode_ == measure::Mode::Route && measure_.size() >= 2) ms_route_run();
+  }
+  const bool line = measure_mode_ == measure::Mode::Path || measure_mode_ == measure::Mode::Route;
+  if (measuring_ && measure_done_ && line && ms_prof_.st == 0 && measure_.size() >= 2 &&
+      (measure_mode_ != measure::Mode::Route || (ms_route_.ok && !ms_route_.pending)))
+    ms_prof_run();
+  const auto ready = [](auto& f) { return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
+  if (ready(ms_route_job_)) {
+    auto r = ms_route_job_.get();
+    if (r.gen == ms_gen_) {
+      ms_route_ = std::move(r);
+      if (measure_done_) ms_prof_run();
+    }
+  }
+  if (ready(ms_prof_job_)) {
+    auto p = ms_prof_job_.get();
+    if (p.gen == ms_gen_) ms_prof_ = std::move(p);
+  }
+}
+
+// the website's profile chart: filled area under the line, low and high on the left, 0 and the length below;
+// the hovered point shows its distance and height and is marked on the map
+void App::ui_ms_profile(float w) {
+  if (ms_prof_.st == 1) {
+    ImGui::TextColored(col(kMuted), "Reading elevation\xe2\x80\xa6");
+    return;
+  }
+  if (ms_prof_.st == 2) {
+    ImGui::TextColored(col(kMuted), "No elevation here.");
+    return;
+  }
+  if (ms_prof_.st != 3) return;
+  std::vector<const measure::Sample*> S;
+  for (const auto& s : ms_prof_.S)
+    if (!std::isnan(s.h)) S.push_back(&s);
+  if (S.size() < 2) return;
+  const auto& p = ms_prof_.p;
+  const float H = 96;
+  const double L = S.back()->d > 0 ? S.back()->d : 1, lo = std::floor(p.lo / 10) * 10, hi = std::max(lo + 20, std::ceil(p.hi / 10) * 10);
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  const float x0 = o.x + 44, x1 = o.x + w - 4, y0 = o.y + 6, y1 = o.y + H - 14;
+  const auto X = [&](double d) { return float(x0 + d / L * (x1 - x0)); };
+  const auto Y = [&](double h) { return float(y1 - (h - lo) / (hi - lo) * (y1 - y0)); };
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImU32 ac = u32(kAccent), fill = u32(kAccent, 0.16f);
+  for (size_t i = 1; i < S.size(); ++i) {
+    const float xa = X(S[i - 1]->d), xb = X(S[i]->d), ya = Y(S[i - 1]->h), yb = Y(S[i]->h);
+    dl->AddQuadFilled(ImVec2(xa, ya), ImVec2(xb, yb), ImVec2(xb, y1), ImVec2(xa, y1), fill);
+  }
+  std::vector<ImVec2> line;
+  for (const auto* s : S) line.emplace_back(X(s->d), Y(s->h));
+  dl->AddPolyline(line.data(), int(line.size()), ac, 0, 1.6f);
+  const auto ax = [&](float x, float y, const std::string& t, bool right = false) {
+    const float tw = right ? font_mono_->CalcTextSizeA(10, FLT_MAX, 0, t.c_str()).x : 0;
+    dl->AddText(font_mono_, 10, ImVec2(x - tw, y - 6), u32(kMuted), t.c_str());
+  };
+  ax(o.x + 2, Y(hi), std::to_string(int(hi)) + " m");
+  ax(o.x + 2, y1 - 6, std::to_string(int(lo)) + " m");
+  ax(x0, o.y + H - 6, "0");
+  ax(x1, o.y + H - 6, measure::fmt_dist(L), true);
+  ImGui::InvisibleButton("##msprof", ImVec2(w, H));
+  ms_phov_ = -1;
+  if (ImGui::IsItemHovered()) {
+    const float mx = ImGui::GetIO().MousePos.x;
+    const double d = std::clamp(double((mx - x0) / (x1 - x0)), 0.0, 1.0) * L;
+    size_t k = 0;
+    for (size_t i = 0; i < S.size(); ++i)
+      if (std::fabs(S[i]->d - d) < std::fabs(S[k]->d - d)) k = i;
+    dl->AddLine(ImVec2(X(S[k]->d), y0), ImVec2(X(S[k]->d), y1), u32(kInk, 0.5f));
+    ms_phov_ = int(k);
+    ms_phov_ll_ = S[k]->c;
+    ImGui::SetTooltip("%s \xc2\xb7 %d m", measure::fmt_dist(S[k]->d).c_str(), int(std::lround(S[k]->h)));
+  }
+  char b[160];
+  std::snprintf(b, sizeof b, "Climb %d m \xc2\xb7 descent %d m \xc2\xb7 %d\xe2\x80\x93%d m \xc2\xb7 steepest %d%%", int(p.up), int(p.down), int(p.lo),
+                int(p.hi), int(std::lround(p.grade)));
+  ImGui::PushTextWrapPos(0);
+  ImGui::TextColored(col(kMuted), "%s", b);
+  ImGui::PopTextWrapPos();
 }
 
 }  // namespace gsa

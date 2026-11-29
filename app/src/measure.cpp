@@ -1,5 +1,6 @@
 #include "measure.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -72,6 +73,59 @@ std::string summary(Mode mode, const std::vector<LonLat>& p) {
     return fmt_area(area_m2(p)) + " \xc2\xb7 perimeter " + fmt_dist(length(ring));
   }
   return fmt_dist(length(p));
+}
+
+std::string fmt_time(double sec) {
+  const long m = std::lround(sec / 60);
+  return m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(m) + " min";
+}
+
+std::vector<Sample> profile_points(const std::vector<LonLat>& P, int& z) {
+  std::vector<Sample> S;
+  if (P.size() < 2) return S;
+  std::vector<double> cum{0};
+  for (size_t i = 1; i < P.size(); ++i) cum.push_back(cum.back() + metres(P[i - 1], P[i]));
+  const double L = cum.back();
+  const int n = int(std::min(300.0, std::max(40.0, std::round(L / 30))));
+  z = L < 60000 ? 10 : L < 300000 ? 8 : 6;
+  size_t seg = 0;
+  for (int k = 0; k <= n; ++k) {
+    const double d = L * k / n;
+    while (seg + 2 < P.size() && cum[seg + 1] < d) ++seg;
+    const double f = cum[seg + 1] > cum[seg] ? (d - cum[seg]) / (cum[seg + 1] - cum[seg]) : 0;
+    Sample s;
+    s.d = d;
+    s.c = {P[seg][0] + (P[seg + 1][0] - P[seg][0]) * f, P[seg][1] + (P[seg + 1][1] - P[seg][1]) * f};
+    S.push_back(s);
+  }
+  return S;
+}
+
+Profile profile_stats(const std::vector<Sample>& S) {
+  Profile p;
+  p.hi = -1e9;
+  p.lo = 1e9;
+  const Sample* last = nullptr;
+  std::vector<const Sample*> V;
+  for (const auto& s : S) {
+    if (std::isnan(s.h)) continue;
+    const double h = std::round(s.h);
+    if (last) {
+      const double dh = h - std::round(last->h);
+      if (dh > 0) p.up += dh;
+      else p.down -= dh;
+    }
+    last = &s;
+    p.hi = std::max(p.hi, h);
+    p.lo = std::min(p.lo, h);
+    V.push_back(&s);
+  }
+  p.any = !V.empty();
+  for (size_t i = 0, j = 0; i < V.size(); ++i) {
+    while (j < V.size() && V[j]->d - V[i]->d < 100) ++j;
+    if (j < V.size()) p.grade = std::max(p.grade, std::fabs(std::round(V[j]->h) - std::round(V[i]->h)) / (V[j]->d - V[i]->d) * 100);
+  }
+  return p;
 }
 
 std::string hint(Mode mode, size_t n) {

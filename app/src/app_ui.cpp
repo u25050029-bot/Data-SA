@@ -572,25 +572,45 @@ void App::ui_main(float x, float y, float w, float h) {
         using measure::Mode;
         ImGui::PushFont(font_mono_);
         const float mw = (ImGui::GetContentRegionAvail().x - 12) / 4;
-        const std::pair<Mode, const char*> modes[] = {{Mode::Path, "Path"}, {Mode::Area, "Area"}, {Mode::Circle, "Circle"}};
+        const std::pair<Mode, const char*> modes[] = {{Mode::Path, "Path"}, {Mode::Area, "Area"}, {Mode::Circle, "Circle"}, {Mode::Route, "Along roads"}};
         for (const auto& [mo, label] : modes) {
           if (chip(label, measure_mode_ == mo, ImVec2(mw, 26))) {
             measure_mode_ = mo;
             measure_reset();
           }
-          ImGui::SameLine(0, 4);
+          if (mo != Mode::Route) ImGui::SameLine(0, 4);
         }
-        chip("Along roads", false, ImVec2(mw, 26), false);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Routes along roads come with Reach (milestone F)");
+        if (measure_mode_ == Mode::Route) {  // route by (website data-rm)
+          const char* rm[] = {"Drive", "Walk", "Cycle"};
+          for (int i = 0; i < 3; ++i) {
+            if (i) ImGui::SameLine(0, 4);
+            if (chip(rm[i], ms_rmode_ == i, ImVec2(mw * 0.75f, 24))) ms_rmode_ = i;
+          }
+        }
         ImGui::PopFont();
         ImGui::Spacing();
         const auto ll = measure_ll();
         ImGui::PushFont(font_title_);
+        if (measure_mode_ == Mode::Route && ll.size() >= 2)
+          ImGui::TextUnformatted(ms_route_.pending ? "Finding the route\xe2\x80\xa6" : measure::fmt_dist(ms_route_.ok ? ms_route_.len : measure::length(ll)).c_str());
         if (measure_mode_ == Mode::Path && ll.size() >= 2) ImGui::TextUnformatted(measure::fmt_dist(measure::length(ll)).c_str());
         if (measure_mode_ == Mode::Area && ll.size() >= 3) ImGui::TextUnformatted(measure::fmt_area(measure::area_m2(ll)).c_str());
         if (measure_mode_ == Mode::Circle && ll.size() == 2)
           ImGui::TextUnformatted((measure::fmt_dist(measure::metres(ll[0], ll[1])) + " radius").c_str());
         ImGui::PopFont();
+        if (measure_mode_ == Mode::Route && ms_route_.ok && !ms_route_.pending) {
+          ImGui::PushTextWrapPos(0);
+          const char* by = ms_rmode_ == 0 ? "drivable road" : "route";
+          if (ms_route_.straight)
+            ImGui::TextColored(col(kMuted), "%s", ms_route_.straight == ms_route_.legs
+                ? (std::string("No ") + by + " found between these points (or none within 800 m), so this is a straight line.").c_str()
+                : (std::to_string(ms_route_.straight) + " of " + std::to_string(ms_route_.legs) + " legs have no " + (ms_rmode_ == 0 ? "road" : "path") +
+                   " nearby and are straight lines.").c_str());
+          if (ms_route_.time > 0)
+            ImGui::TextColored(col(kMuted), "About %s %s \xc2\xb7 straight line %s", measure::fmt_time(ms_route_.time).c_str(),
+                               ms_rmode_ == 0 ? "driving at midday" : ms_rmode_ == 1 ? "on foot" : "by bike", measure::fmt_dist(measure::length(ll)).c_str());
+          ImGui::PopTextWrapPos();
+        }
         if (measure_mode_ == Mode::Path)
           for (size_t i = 1; i < ll.size(); ++i) {
             char b[16];
@@ -608,6 +628,10 @@ void App::ui_main(float x, float y, float w, float h) {
           ImGui::TextColored(col(kMuted), "Area %s \xc2\xb7 circumference %s", measure::fmt_area(3.14159265358979 * r * r).c_str(),
                              measure::fmt_dist(2 * 3.14159265358979 * r).c_str());
         }
+        if (measure_mode_ == Mode::Path || measure_mode_ == Mode::Route) {
+          ImGui::Spacing();
+          ui_ms_profile(ImGui::GetContentRegionAvail().x);
+        }
         ImGui::Spacing();
         ImGui::PushTextWrapPos(0);
         ImGui::TextColored(col(kFaint), "%s", measure_done_ ? "Click the map to start again." : measure::hint(measure_mode_, ll.size()).c_str());
@@ -623,12 +647,12 @@ void App::ui_main(float x, float y, float w, float h) {
         if (measure_done_) {
           ImGui::SameLine(0, 4);
           if (chip("Copy", false, ImVec2(70, 26))) {
-            glfwSetClipboardString(win_, measure::summary(measure_mode_, ll).c_str());
-            toast("Copied " + measure::summary(measure_mode_, ll));
+            glfwSetClipboardString(win_, ms_summary().c_str());
+            toast("Copied " + ms_summary());
           }
           ImGui::SameLine(0, 4);
           if (chip("Copy GeoJSON", false, ImVec2(120, 26))) {
-            glfwSetClipboardString(win_, measure::geojson(measure_mode_, ll).c_str());
+            glfwSetClipboardString(win_, measure::geojson(measure_mode_ == Mode::Route ? Mode::Path : measure_mode_, ms_path()).c_str());
             toast("GeoJSON copied");
           }
         }
@@ -1158,7 +1182,26 @@ void App::ui_measure() {
       if (over_map) ring.push_back(mouse);
       if (ring.size() >= 3) dl->AddConcavePolyFilled(ring.data(), int(ring.size()), IM_COL32(125, 249, 255, 40));
     }
-    for (size_t i = 1; i < pts.size(); ++i) dl->AddLine(pts[i - 1], pts[i], ac, 2.5f);
+    const bool routed = measure_mode_ == Mode::Route && ms_route_.ok && !ms_route_.pending && ms_route_.path.size() >= 2;
+    if (routed) {  // the road route solid, the clicked legs faint (website msRoute)
+      for (size_t i = 1; i < pts.size(); ++i) dashed(pts[i - 1], pts[i], IM_COL32(125, 249, 255, 70));
+      std::vector<ImVec2> rp;
+      rp.reserve(ms_route_.path.size());
+      for (const auto& q : ms_route_.path) {
+        double sx, sy;
+        cam_.to_screen(geo::mx(q[0]), geo::my(q[1]), sx, sy);
+        rp.push_back(ImVec2(float(sx), float(sy)));
+      }
+      dl->AddPolyline(rp.data(), int(rp.size()), IM_COL32(0, 0, 0, 120), 0, 5.5f);
+      dl->AddPolyline(rp.data(), int(rp.size()), ac, 0, 3.0f);
+    } else
+      for (size_t i = 1; i < pts.size(); ++i) dl->AddLine(pts[i - 1], pts[i], ac, 2.5f);
+    if (ms_phov_ >= 0) {  // the point hovered on the elevation profile
+      double sx, sy;
+      cam_.to_screen(geo::mx(ms_phov_ll_[0]), geo::my(ms_phov_ll_[1]), sx, sy);
+      dl->AddCircleFilled(ImVec2(float(sx), float(sy)), 6, IM_COL32(255, 210, 80, 255));
+      dl->AddCircle(ImVec2(float(sx), float(sy)), 6, u32(kGround), 0, 2);
+    }
     if (measure_mode_ == Mode::Area && measure_done_ && pts.size() >= 3) dl->AddLine(pts.back(), pts[0], ac, 2.5f);
     if (over_map && !pts.empty()) {
       dashed(pts.back(), mouse, soft);
@@ -1182,7 +1225,7 @@ void App::ui_measure() {
   }
   // the result pill under the crumb, as on the website
   if (!ll.empty() || measuring_) {
-    const std::string t = measure_done_ ? measure::summary(measure_mode_, ll) : measure::hint(measure_mode_, ll.size());
+    const std::string t = measure_done_ ? ms_summary() : measure::hint(measure_mode_, ll.size());
     const ImVec2 ts = (measure_done_ ? font_head_ : font_small_)->CalcTextSizeA(measure_done_ ? 15.0f : 13.0f, FLT_MAX, 0, t.c_str());
     const float cx = (free_left() + free_right()) / 2;
     const ImVec2 a(cx - ts.x / 2 - 14, free_top() + 58), b(cx + ts.x / 2 + 14, free_top() + 58 + ts.y + 14);

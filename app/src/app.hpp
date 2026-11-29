@@ -21,6 +21,7 @@
 #include "api_client.hpp"
 #include "geo.hpp"
 #include "find.hpp"
+#include "elev.hpp"
 #include "measure.hpp"
 #include "layers.hpp"
 #include "map_renderer.hpp"
@@ -363,6 +364,9 @@ class App {
   void measure_reset() {
     measure_.clear();
     measure_done_ = false;
+    ++ms_gen_;
+    ms_route_ = {};
+    ms_prof_ = {};
   }
 
   std::string hover_name_;
@@ -602,6 +606,35 @@ class App {
   void ana_tick();
   // Reach
   std::shared_ptr<Reach> rx_;
+  // Measure along roads and the elevation profile (website Measure v2, app_reach.cpp)
+  struct MsRoute {
+    int gen = 0;
+    bool pending = false, ok = false;
+    std::vector<measure::LonLat> path;
+    double len = 0, time = 0;
+    int straight = 0, legs = 0;
+  };
+  struct MsProf {
+    int gen = 0, st = 0;  // 0 none, 1 reading, 2 no elevation here, 3 ready
+    std::vector<measure::Sample> S;
+    measure::Profile p;
+  };
+  int ms_rmode_ = 0;  // 0 drive, 1 walk, 2 cycle
+  int ms_gen_ = 0;
+  MsRoute ms_route_;
+  MsProf ms_prof_;
+  std::future<MsRoute> ms_route_job_;
+  std::future<MsProf> ms_prof_job_;
+  std::shared_ptr<elev::Store> elev_;
+  void ms_route_run();
+  void ms_prof_run();
+  void ms_poll();
+  std::vector<measure::LonLat> ms_path() const;
+  std::string ms_summary() const;  // the website's msSummary  // the drawn line: the route along roads when there is one
+  void ui_ms_profile(float w);
+  int ms_phov_ = -1;
+  std::string ms_sig_;
+  measure::LonLat ms_phov_ll_{};
   std::future<ReachRes> rx_job_;
   std::future<std::vector<LimEdge>> rx_lim_job_;
   ReachRes rx_res_;
