@@ -6,9 +6,11 @@
 // This file draws those blocks with the website's layout, and wires the parts you can click: a number
 // colours the map by it (COL), "More details" folds, links open in the browser.
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <map>
 
 #include <imgui.h>
 
@@ -323,10 +325,39 @@ void App::web_kick(const std::string& t, const std::string& sub) {
   ImGui::Dummy(ImVec2(W, h + 4));
 }
 
+namespace {
+// the leading figure of a value: "R1 170 000 9th highest" -> "1170000" (website part 55)
+std::string lead_num(const std::string& v) {
+  std::string out;
+  size_t i = 0;
+  while (i < v.size() && !std::isdigit(static_cast<unsigned char>(v[i]))) ++i;
+  while (i < v.size()) {
+    const unsigned char c = static_cast<unsigned char>(v[i]);
+    if (std::isdigit(c)) out += char(c), ++i;
+    else if ((c == ' ' || c == ',') && i + 3 < v.size() &&
+             std::isdigit(static_cast<unsigned char>(v[i + 1])) && std::isdigit(static_cast<unsigned char>(v[i + 2])) &&
+             std::isdigit(static_cast<unsigned char>(v[i + 3])) && (i + 4 >= v.size() || !std::isdigit(static_cast<unsigned char>(v[i + 4]))))
+      ++i;
+    else if (c == '.' && i + 1 < v.size() && std::isdigit(static_cast<unsigned char>(v[i + 1]))) out += '.', ++i;
+    else break;
+  }
+  return out;
+}
+
+std::string lower_ascii(std::string s) {
+  for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+}  // namespace
+
 void App::web_blocks(const json& blocks, const std::string& key, double lon, double lat, bool nested) {
   int bi = 0;
   bool had_rule = false;
-  for (const auto& b : blocks) {
+  // website part 55: a row of "In numbers" repeated later with the same figure shows once
+  std::map<std::string, std::string> in_numbers;
+  bool seen_num = false;
+  for (size_t ix = 0; ix < blocks.size(); ++ix) {
+    const auto& b = blocks[ix];
     const std::string t = str(b, "t");
     const std::string bkey = key + "/" + std::to_string(bi++);
     const float W = ImGui::GetContentRegionAvail().x;
@@ -368,6 +399,8 @@ void App::web_blocks(const json& blocks, const std::string& key, double lon, dou
     } else if (t == "num") {
       if (!had_rule) web_rule();
       web_kick(str(b, "h"), str(b, "hs"));
+      seen_num = true;
+      for (const auto& r : b.value("rows", json::array())) in_numbers[lower_ascii(str(r, "k"))] = lead_num(str(r, "v"));
       web_dl(b.value("rows", json::array()), bkey, true);
       if (const auto h = str(b, "hint"); !h.empty()) {
         ImGui::PushFont(font_small_);
@@ -380,12 +413,24 @@ void App::web_blocks(const json& blocks, const std::string& key, double lon, dou
       if (!had_rule && !nested) web_rule();
       web_kick(str(b, "text"));
     } else if (t == "dl") {
-      web_dl(b.value("rows", json::array()), bkey, false);
+      json rows = json::array();
+      for (const auto& r : b.value("rows", json::array())) {
+        const auto it = nested ? in_numbers.end() : in_numbers.find(lower_ascii(str(r, "k")));
+        if (it != in_numbers.end() && !it->second.empty() && it->second == lead_num(str(r, "v"))) continue;
+        rows.push_back(r);
+      }
+      web_dl(rows, bkey, false);
       had_rule = false;
     } else if (t == "hero") {
+      // website part 55: the council result after In numbers opens its own labelled section, with a smaller headline
+      const bool council = seen_num && ix + 1 < blocks.size() && str(blocks[ix + 1], "t") == "seats";
+      if (council) {
+        if (!had_rule) web_rule();
+        web_kick("Council \xc2\xb7 2026 election");
+      }
       ImGui::Spacing();
       const ImVec2 p = ImGui::GetCursorScreenPos();
-      const float fs = b.value("fs", 26.0f);
+      const float fs = council ? 21.0f : b.value("fs", 26.0f);
       float x = p.x;
       if (const auto sw = str(b, "sw"); !sw.empty()) {
         dl->AddRectFilled(ImVec2(x, p.y + fs * 0.3f), ImVec2(x + fs * 0.5f, p.y + fs * 0.8f), web_colour(sw), 2);

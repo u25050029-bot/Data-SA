@@ -414,7 +414,7 @@ void App::ui_search(float x, float y, float w, bool asof_line) {
   const ImVec2 k0(bx + bw - 24, by + 9), k1(bx + bw - 9, by + bh - 9);
   dl->AddRect(k0, k1, u32(kLine), 3);
   dl->AddText(font_mono_, 10, ImVec2(k0.x + 4, k0.y + 1), u32(kMuted), "/");
-  const std::string asof = "Data as of " + version_.value("data_as_of", std::string("25 Nov 2026")) + " \xc2\xb7 press / to search";
+  const std::string asof = "Data as of " + (version_.is_object() ? version_.value("data_as_of", std::string("25 Nov 2026")) : std::string("25 Nov 2026")) + " \xc2\xb7 press / to search";
   if (asof_line) dl->AddText(font_mono_, 11, ImVec2(bx, by + bh + 9), u32(kMuted), asof.c_str());
 
   if (enter && query_[0]) {
