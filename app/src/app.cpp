@@ -2,6 +2,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <sstream>
 #include <tuple>
 #include <cfloat>
 #include <cmath>
@@ -225,6 +226,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
     else if (p == "watch") open_panel(Panel::Watch);
     else if (p == "keys") open_panel(Panel::Keys);
     else if (p == "analyse") open_panel(Panel::Analyse);
+    else if (p == "reach") rx_toggle(true);
     else if (p == "catalogue") catalogue_open_ = true;
   }
   // a scripted run: commands separated by ";" run one per frame once the map is up
@@ -318,6 +320,8 @@ void App::init_imgui() {
   c[ImGuiCol_ScrollbarGrabHovered] = col("#2f4c60");
   c[ImGuiCol_NavHighlight] = col(kAccent);
   c[ImGuiCol_CheckMark] = col(kAccent);
+  c[ImGuiCol_SliderGrab] = col(kAccent);
+  c[ImGuiCol_SliderGrabActive] = col(kAccent);
   c[ImGuiCol_TextSelectedBg] = col(kAccent, 0.3f);
   c[ImGuiCol_Tab] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TabHovered] = col(kHover);
@@ -557,7 +561,7 @@ void App::frame() {
   // scripted screenshot: wait until no tiles are missing or in flight and areas have loaded
   const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
-                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
+                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !rx_job_.valid() && !rx_lim_job_.valid() && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
                     std::none_of(card_parts_req_.begin(), card_parts_req_.end(), [](const auto& f) { return f.second.valid(); });
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
   if (idle && prof_.t_settled == 0) prof_.t_settled = now_s();
@@ -626,6 +630,7 @@ void App::poll_async() {
   poll_webcards();
   poll_ana();
   ana_tick();
+  rx_poll();
   if (!mon_checked_ && fdata_ && ImGui::GetFrameCount() % 30 == 0) mon_check();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     if (auto j = fdata_req_.get()) {
@@ -845,6 +850,10 @@ void App::open_spot(double lon, double lat) {
 }
 
 void App::open_panel(Panel p) {
+  if (p == Panel::Reach) {  // the website's Reach is a card over the map, not a panel
+    rx_toggle(!rx_on_);
+    return;
+  }
   panel_ = panel_ == p ? Panel::None : p;
   if (p == Panel::Measure) {
     measuring_ = panel_ == Panel::Measure;
@@ -1163,6 +1172,9 @@ void App::run_fn(const std::string& code) {
     run_command("LIST");
   } else if (code == "TR" || code == "FAIL" || code == "FEED" || code == "PATH" || code == "WI" || code == "ANA") {
     ana_command(code, "");
+  } else if (code == "REACH") {  // travel-time reach from the open subject
+    if (!rx_on_) rx_toggle(true);
+    if (has_pos && cards_.back().kind != Card::Home) rx_click(lon, lat);
   } else {
     const auto* s = commands::find(code);
     toast(code + (s ? std::string(": ") + s->about + " comes in a later milestone" : ": not a function"));
@@ -1334,6 +1346,32 @@ bool App::run_command(const std::string& line) {
     open_near(lon, lat, km, cards_.back().kind == Card::Home ? "Map centre" : label);
   } else if (c == "TR" || c == "FAIL" || c == "FEED" || c == "PATH" || c == "WI" || c == "ANA") {
     ana_command(c, a);
+  } else if (c == "REACH" && !a.empty()) {  // REACH [car|transit|walk|cycle] [minutes] [lat, lon]
+    std::string q = a;
+    for (auto& ch : q) ch = ch == ',' ? ' ' : char(std::tolower(static_cast<unsigned char>(ch)));
+    std::istringstream in(q);
+    std::vector<double> nums;
+    for (std::string w; in >> w;) {
+      if (w.rfind("car", 0) == 0 || w.rfind("drive", 0) == 0) rx_mode_ = 0;
+      else if (w.rfind("trans", 0) == 0 || w.rfind("pub", 0) == 0) rx_mode_ = 1;
+      else if (w.rfind("walk", 0) == 0) rx_mode_ = 2;
+      else if (w.rfind("cycl", 0) == 0 || w.rfind("bike", 0) == 0) rx_mode_ = 3;
+      else if (w == "rush" || w == "peak") rx_tod_ = 0;
+      else if (w == "lim" || w == "limits") rx_lim_ = true;
+      else {
+        try {
+          nums.push_back(std::stod(w));
+        } catch (...) {
+        }
+      }
+    }
+    if (nums.size() == 1 || nums.size() == 3) rx_min_ = std::clamp(int(nums[0]) / 5 * 5, 5, 180);
+    if (!rx_on_) rx_toggle(true);
+    if (nums.size() >= 2) {
+      const size_t k = nums.size() - 2;
+      rx_click(nums[k + 1], nums[k]);
+      fly_to(nums[k + 1], nums[k], std::max(cam_.zoom, rx_mode_ == 2 ? 13.0 : 10.5));
+    } else if (rx_has_o_) rx_run();
   } else {
     run_fn(c);
   }
@@ -1421,6 +1459,8 @@ void App::handle_input() {
         cam_.to_world(m.x, m.y, wx, wy);
         if (measuring_) {
           measure_click(m.x, m.y, wx, wy);
+        } else if (rx_on_) {
+          rx_click(geo::lon_of(wx), geo::lat_of(wy));
         } else if (const auto* lv = live_pick(m.x, m.y)) {
           const LiveItem copy = *lv;
           open_live(copy);
@@ -1440,7 +1480,9 @@ void App::handle_input() {
     if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) io.KeyShift ? redo() : undo();
     if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) redo();
   }
-  if (!io.WantTextInput) {
+  if (!io.WantTextInput && !io.KeyCtrl && !io.KeyAlt && chord_key()) {
+    // a G-chord took this frame's keys
+  } else if (!io.WantTextInput) {
     const bool shift = io.KeyShift;
     if (shift && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false)) {
       // Shift F clears every filter (undo brings them back)

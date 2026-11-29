@@ -60,6 +60,26 @@ class App {
   ~App();
   int run();
 
+  // Reach (app_reach.cpp): a finished travel-time search, ready to draw
+  struct ReachRes {
+    struct Run { double x0, y0, x1, y1; uint8_t b; };
+    struct Seg { double ax, ay, bx, by; uint8_t b; };
+    struct Edge { std::vector<std::array<double, 2>> p; uint8_t band = 0, cls = 0; };
+    struct Line { std::vector<std::array<double, 2>> p; ImU32 c = 0; bool rail = false; };
+    int gen = 0, tiles = 0;
+    bool ok = false, raster = false;
+    std::string msg;
+    std::vector<int> bands;
+    std::vector<double> area;
+    std::vector<Run> fill;
+    std::vector<Seg> lines;
+    std::vector<Edge> edges;
+    std::vector<Line> routes;
+    double start_m = 0, start_lon = 0, start_lat = 0;
+  };
+  struct LimEdge { std::vector<std::array<double, 2>> p; int lim = 0, tg = -1, cls = 0, free = 0, peak = 0, src = 0; };
+  struct Reach;
+
  private:
   struct Card {
     enum Kind { Home, Area, Facility, Spot, Near } kind = Home;  // Near: props km, label
@@ -572,6 +592,28 @@ class App {
   int fac_find(const std::string& q) const;
   void ana_command(const std::string& c, const std::string& a);
   void ana_tick();
+  // Reach
+  std::shared_ptr<Reach> rx_;
+  std::future<ReachRes> rx_job_;
+  std::future<std::vector<LimEdge>> rx_lim_job_;
+  ReachRes rx_res_;
+  std::vector<LimEdge> rx_lim_edges_;
+  std::string rx_msg_, rx_lim_key_, rx_lim_want_;
+  bool rx_on_ = false, rx_has_o_ = false, rx_busy_ = false, rx_lim_ = false;
+  bool rx_tr_[4] = {true, true, true, true};
+  int rx_mode_ = 0, rx_min_ = 30, rx_tod_ = 1, rx_gen_ = 0, rx_lim_hover_ = -1;
+  double rx_lon_ = 0, rx_lat_ = 0, rx_lim_moved_ = 0;
+  float rx_card_h_ = 0;
+  void rx_toggle(bool on);
+  void rx_run();
+  void rx_poll();
+  void rx_click(double lon, double lat);
+  void rx_draw();
+  void ui_reach();
+  // G-chords (website term_block.js)
+  double chord_until_ = 0;
+  bool chord_key();  // true while a chord is pending or just ran
+  void ui_chord();
   std::pair<std::string, std::string> ana_wait_;
 };
 

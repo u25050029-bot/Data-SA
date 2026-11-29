@@ -47,7 +47,7 @@ const std::vector<Spec>& all() {
       {"FEED", "", "Which stations feed the selection", true},
       {"PATH", "name", "Shortest path from the selection to\xe2\x80\xa6", true},
       {"WI", "km", "Everything within a radius of the selection", true},
-      {"REACH", "", "Travel-time reach", false},
+      {"REACH", "", "Travel-time reach from here", true},
       {"ANA", "[CRIT|ISL|VIEW|NEAR|CB|PRES]", "Analyse: grid analysis and map tools", true},
       {"LIVE", "planes|ships", "Live planes and ships, with trails and a watch list", true},
       {"DOCK", "[rail|panel] [left|right|top|bottom|float] \xc2\xb7 RESET", "Move the bar and panel: dock to an edge or float", true},

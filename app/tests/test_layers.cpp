@@ -122,7 +122,7 @@ TEST_CASE("command line: commands, name + function, search") {
   CHECK(!commands::suggest("GO").empty());
   CHECK(commands::find("TR") != nullptr);
   CHECK(commands::find("TR")->ready);  // Analyse is in
-  CHECK(!commands::find("REACH")->ready);
+  CHECK(!commands::find("3D")->ready);
 }
 
 TEST_CASE("settings round trip") {

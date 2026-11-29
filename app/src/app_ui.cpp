@@ -64,6 +64,7 @@ void App::ui() {
   }
   live_draw();
   ana_draw();
+  rx_draw();
   ui_measure();
   if (!present_) {  // presentation mode (website map tools): only the map and its key
     ui_rail();
@@ -79,6 +80,7 @@ void App::ui() {
   if (!present_) {
     ui_windows();
     ui_sources();
+    ui_reach();
   }
   if (catalogue_open_) ui_catalogue();
   if (!hover_name_.empty() && !dragging_ && opt_.screenshot.empty()) {
@@ -88,6 +90,7 @@ void App::ui() {
     ImGui::EndTooltip();
   }
   resume_tick();
+  ui_chord();
   ui_toast();
 }
 
@@ -193,7 +196,7 @@ void App::ui_rail() {
       panel(icons::Id::Star, "WATCH", Panel::Watch, "Watchlist (Shift W, F10)"),
       panel(icons::Id::Bookmark, "VIEWS", Panel::Views, "Saved views and presets (B saves)"),
       panel(icons::Id::Ruler, "MEASURE", Panel::Measure, "Measure distance (M)"),
-      panel(icons::Id::Clock, "REACH", Panel::Reach, "Travel-time reach (G)"),
+      Item{icons::Id::Clock, "REACH", [this] { return rx_on_; }, [this] { rx_toggle(!rx_on_); }, "Travel-time reach (G)"},
       panel(icons::Id::Chart, "ANALYSE", Panel::Analyse, "Grid analysis and map tools"),
   };
   std::vector<Item> bottom = {
