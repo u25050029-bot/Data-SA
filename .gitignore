@@ -9,3 +9,4 @@ __pycache__/
 *.pyc
 /GridOfSA-internal/
 shot-*.png
+tools/webcards/node_modules
