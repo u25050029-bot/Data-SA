@@ -101,6 +101,19 @@ std::vector<const json*> App::all_munis() {
 
 // ------------------------------------------------------------------ card parts
 
+bool App::float_button(const char* tip) {
+  const ImVec2 keep = ImGui::GetCursorPos();
+  const float w = ImGui::GetWindowContentRegionMax().x;
+  ImGui::SetCursorPos(ImVec2(w - 50, keep.y - 2));
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const bool click = ImGui::InvisibleButton("##float", ImVec2(22, 22));
+  const bool hov = ImGui::IsItemHovered();
+  if (hov) ImGui::SetTooltip("%s", tip);
+  icons::draw(ImGui::GetWindowDrawList(), icons::Id::Windows, ImVec2(p.x + 11, p.y + 11), 12, hov ? u32(kInk) : u32(kMuted), 1.3f);
+  ImGui::SetCursorPos(keep);
+  return click;
+}
+
 bool App::close_button() {
   if (in_kept_) return false;  // a kept card has its own header
   const ImVec2 keep = ImGui::GetCursorPos();
@@ -743,7 +756,18 @@ void App::ui_facility(Card& c) {
   }
   card_head(tag.c_str(), tcs.c_str(), station ? "POWER STATION" : "SUBSTATION", p.value("name", c.id), sub,
             "OpenStreetMap power data, NTCSA GCCA 2025");
-  fn_strip({"NEAR", "WATCH", "KEEP", "TR", "REPORT", "CHK", "FAIL", "FEED", "PATH", "GO", "MEAS", "REACH", "COPY", "PNG"});
+  fn_strip({"NEAR", "WATCH", "KEEP", "TR", "REPORT", "CHK", "FAIL", "FEED", "PATH", "WI", "GO", "MEAS", "REACH", "COPY", "PNG"});
+  // the website's analysis actions under the facility card (ana_block.js anaActs)
+  ImGui::PushFont(font_mono_);
+  if (chip("If this fails", false, ImVec2(0, 22))) ana_command("FAIL", "");
+  ImGui::SameLine(0, 4);
+  if (chip("Fed from", false, ImVec2(0, 22))) ana_command("FEED", "");
+  ImGui::SameLine(0, 4);
+  if (chip(ana_pick_ >= 0 ? "Pick the other end\xe2\x80\xa6" : "Path to\xe2\x80\xa6", ana_pick_ >= 0, ImVec2(0, 22))) ana_command("PATH", "");
+  ImGui::SameLine(0, 4);
+  if (chip("Within 50 km", false, ImVec2(0, 22))) ana_command("WI", "");
+  ImGui::PopFont();
+  ImGui::Spacing();
 
   // tabs
   static const char* tabs[] = {"Details", "Connections", "Area served"};
@@ -797,7 +821,10 @@ void App::ui_spot(Card& c) {
   std::string sub = ll;
   if (pv) sub = pv->str("name") + " \xc2\xb7 " + sub;
   card_head("SPOT", kAccent, "WHAT IS HERE", title, sub, "");
-  fn_strip({"NEAR", "KEEP", "REPORT", "WATCH", "MEAS", "REACH", "GO", "COPY", "PNG"});
+  fn_strip({"NEAR", "KEEP", "REPORT", "WATCH", "WI", "MEAS", "REACH", "GO", "COPY", "PNG"});
+  ImGui::PushFont(font_mono_);
+  if (chip("Within 50 km", false, ImVec2(0, 22))) ana_command("WI", "");
+  ImGui::PopFont();
 
   if (m) {
     const std::string id = m->str("id");
@@ -1019,6 +1046,11 @@ std::vector<App::Row> App::rows_in_view(const std::string& layer) {
 void App::ui_panel_find() {
   if (close_button()) {
     panel_ = Panel::None;
+    return;
+  }
+  // ⧉ left of ×: Find / Rank / Compare floats as its own window (website parts 47, 48)
+  if (!in_kept_ && float_button("Float Find / Rank / Compare as its own window (FLOAT find)")) {
+    layout_command("FLOAT", "find");
     return;
   }
   static const char* const heads[3][2] = {{"FIND \xc2\xb7 KEY N", "Find places where ..."},

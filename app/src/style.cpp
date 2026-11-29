@@ -75,7 +75,21 @@ Rgba muni_border() { return hex("#6f8a9c", 0.55f); }
 Rgba prov_border() { return hex("#a3b9c8", 0.75f); }
 Rgba accent() { return hex("#7df9ff"); }
 
+namespace {
+bool g_cb_safe = false;
+}
+void set_cb_safe(bool on) { g_cb_safe = on; }
+bool cb_safe() { return g_cb_safe; }
+
 Rgba volt(double kv) {
+  if (g_cb_safe) {  // website map tools: colour-blind safe (Okabe-Ito)
+    if (kv >= 400) return hex("#0072B2");
+    if (kv >= 220) return hex("#D55E00");
+    if (kv >= 100) return hex("#F0E442");
+    if (kv >= 50) return hex("#009E73");
+    if (kv >= 1) return hex("#CC79A7");
+    return hex("#7d8b97");
+  }
   if (kv >= 400) return hex("#b0207e");
   if (kv >= 220) return hex("#e0302d");
   if (kv >= 100) return hex("#ef7f1a");

@@ -121,7 +121,8 @@ TEST_CASE("command line: commands, name + function, search") {
   CHECK(commands::parse("ADD dams").code == "ADD");
   CHECK(!commands::suggest("GO").empty());
   CHECK(commands::find("TR") != nullptr);
-  CHECK(!commands::find("TR")->ready);
+  CHECK(commands::find("TR")->ready);  // Analyse is in
+  CHECK(!commands::find("REACH")->ready);
 }
 
 TEST_CASE("settings round trip") {

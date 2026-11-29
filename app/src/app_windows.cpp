@@ -230,12 +230,14 @@ void App::open_url(const std::string& url) {
 float App::rail_h() const { return layout_.rail == "top" || layout_.rail == "bottom" ? kRailBarH : 0.0f; }
 
 float App::free_left() const {
+  if (present_) return 0.0f;
   float x = layout_.rail == "left" ? kRailW : 0.0f;
   if (side_open_ && layout_.side == "left") x += side_w();
   return x;
 }
 
 float App::free_right() const {
+  if (present_) return float(cam_.w);
   float x = float(cam_.w) - (layout_.rail == "right" ? kRailW : 0.0f);
   if (side_open_ && layout_.side == "right") x -= side_w();
   return x;
@@ -754,7 +756,31 @@ bool App::float_frame(const char* id, const char* title, WinRect& r, bool* dock,
   return true;
 }
 
+// Floating windows keep clear of the bar and the sidebar (website part 50): when the bar docks to
+// another edge or the sidebar comes back, a window that would sit on top of them moves to the
+// nearest free spot.
+void App::windows_step_aside() {
+  const std::string sig = layout_.rail + "|" + layout_.side + "|" + (side_open_ ? "1" : "0") + "|" + std::to_string(int(side_w()));
+  if (sig == aside_sig_) return;
+  const bool first = aside_sig_.empty();
+  aside_sig_ = sig;
+  if (first) return;
+  const float L = free_left(), R = free_right(), T = free_top(), B = free_bottom();
+  const auto fix = [&](WinRect& r) {
+    if (!r.on) return;
+    if (r.x < L) r.x = L + 8;
+    if (r.x + r.w > R) r.x = std::max(L + 8, R - r.w - 8);
+    if (r.y < T) r.y = T + 8;
+    if (r.y + r.h > B) r.y = std::max(T + 8, B - r.h - 8);
+  };
+  fix(layout_.search);
+  fix(layout_.layers);
+  fix(layout_.find);
+  for (auto& p : pops_) fix(p.r);
+}
+
 void App::ui_windows() {
+  windows_step_aside();
   // the Find panel floats on its own when FLOAT put it there
   if (layout_.find.on && panel_ == Panel::Find) {
     find_float_open_ = true;
@@ -1272,7 +1298,7 @@ bool App::layout_command(const std::string& code, const std::string& arg_in) {
 }
 
 // Ctrl+`: the panel, then each window, then the map (the website's PANEL key)
-void App::cycle_focus() {
+void App::cycle_focus(int dir) {
   std::vector<std::string> ids;
   if (side_open_) ids.push_back("##side");
   if (layout_.search.on) ids.push_back("##fsearch");
@@ -1280,9 +1306,9 @@ void App::cycle_focus() {
   if (layout_.find.on && find_float_open_) ids.push_back("##ffind");
   for (const auto& p : pops_) ids.push_back("##pop" + std::to_string(p.id));
   ids.push_back("map");
-  size_t i = 0;
+  size_t i = dir < 0 ? ids.size() - 1 : 0;
   for (size_t k = 0; k < ids.size(); ++k)
-    if (ids[k] == focus_win_) i = (k + 1) % ids.size();
+    if (ids[k] == focus_win_) i = (k + ids.size() + size_t(dir < 0 ? -1 : 1)) % ids.size();
   focus_win_ = ids[i];
   focus_until_ = glfwGetTime() + 1.4;
   if (focus_win_ == "map") ImGui::SetWindowFocus(nullptr);

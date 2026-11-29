@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <tuple>
@@ -133,6 +134,8 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
     find_float_open_ = layout_.find.on;
     quick_open_ = sd.value("quick", true);
     find_ward_ = sd.value("fxlvl", std::string("m")) == "w";
+    cb_safe_ = sd.value("cbsafe", false);
+    style::set_cb_safe(cb_safe_);
     fact_hidden_ = sd.value("fact_off", -1L) == long((std::time(nullptr) + 2 * 3600) / 86400);
     if (sd.contains("layer_opts") && sd["layer_opts"].is_object())
       for (const auto& [k, v] : sd["layer_opts"].items())
@@ -221,6 +224,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
     else if (p == "views") open_panel(Panel::Views);
     else if (p == "watch") open_panel(Panel::Watch);
     else if (p == "keys") open_panel(Panel::Keys);
+    else if (p == "analyse") open_panel(Panel::Analyse);
     else if (p == "catalogue") catalogue_open_ = true;
   }
   // a scripted run: commands separated by ";" run one per frame once the map is up
@@ -553,7 +557,7 @@ void App::frame() {
   // scripted screenshot: wait until no tiles are missing or in flight and areas have loaded
   const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
-                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() &&
+                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
                     std::none_of(card_parts_req_.begin(), card_parts_req_.end(), [](const auto& f) { return f.second.valid(); });
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
   if (idle && prof_.t_settled == 0) prof_.t_settled = now_s();
@@ -620,6 +624,8 @@ App::JsonFuture App::fetch(const std::string& path) {
 void App::poll_async() {
   poll_extras();
   poll_webcards();
+  poll_ana();
+  ana_tick();
   if (!mon_checked_ && fdata_ && ImGui::GetFrameCount() % 30 == 0) mon_check();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     if (auto j = fdata_req_.get()) {
@@ -710,6 +716,7 @@ layers::MapStyle App::map_style_now() const {
   auto ms = layers::map_style(lstate_);
   ms.find_on = fdata_ && !rules_.empty() && (!find_ward_ || wpass_ready_);
   ms.find_ward = find_ward_;
+  ms.cb_safe = cb_safe_;
   if (ms.find_on) ms.find_pass = find_ward_ ? wpass_ : fpass_;
   ms.filter = filter_;
   ms.muni_col = col_map_;
@@ -1154,6 +1161,8 @@ void App::run_fn(const std::string& code) {
     png();
   } else if (code == "LIST") {
     run_command("LIST");
+  } else if (code == "TR" || code == "FAIL" || code == "FEED" || code == "PATH" || code == "WI" || code == "ANA") {
+    ana_command(code, "");
   } else {
     const auto* s = commands::find(code);
     toast(code + (s ? std::string(": ") + s->about + " comes in a later milestone" : ": not a function"));
@@ -1323,6 +1332,8 @@ bool App::run_command(const std::string& line) {
     std::string label = subject_name();
     label[0] = char(std::toupper(static_cast<unsigned char>(label[0])));
     open_near(lon, lat, km, cards_.back().kind == Card::Home ? "Map centre" : label);
+  } else if (c == "TR" || c == "FAIL" || c == "FEED" || c == "PATH" || c == "WI" || c == "ANA") {
+    ana_command(c, a);
   } else {
     run_fn(c);
   }
@@ -1473,7 +1484,20 @@ void App::handle_input() {
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) open_panel(Panel::Views);
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) open_panel(Panel::Measure);
     if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) open_panel(Panel::Keys);
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) {
+    // Esc in a floating window hands the keys back to the sidebar (website part 46)
+    const ImGuiWindow* nav = ImGui::GetCurrentContext()->NavWindow;
+    const std::string navn = nav ? nav->Name : "";
+    const bool in_float = navn.rfind("##fsearch", 0) == 0 || navn.rfind("##flayers", 0) == 0 || navn.rfind("##ffind", 0) == 0 || navn.rfind("##pop", 0) == 0;
+    if (shift && ImGui::IsKeyPressed(ImGuiKey_P, false)) set_present(!present_);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && (present_ || ana_pick_ >= 0)) {
+      if (ana_pick_ >= 0) toast("Path cancelled");
+      ana_pick_ = -1;
+      present_ = false;
+    } else if (in_float && side_open_ && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      focus_win_ = "##side";
+      focus_until_ = glfwGetTime() + 1.4;
+      ImGui::SetWindowFocus("##side");
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) {
       if (measuring_ && ImGui::IsKeyPressed(ImGuiKey_Backspace, false) && !measure_.empty()) {
         measure_.pop_back();
         measure_done_ = false;
@@ -1486,7 +1510,7 @@ void App::handle_input() {
     if (ImGui::IsKeyDown(ImGuiKey_UpArrow)) cam_.pan_px(0, step * io.DeltaTime * 6);
     if (ImGui::IsKeyDown(ImGuiKey_DownArrow)) cam_.pan_px(0, -step * io.DeltaTime * 6);
   }
-  if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) cycle_focus();
+  if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) cycle_focus(io.KeyShift ? -1 : 1);
   if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K, false)) focus_search_ = true;
   if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) save_view("");
 }

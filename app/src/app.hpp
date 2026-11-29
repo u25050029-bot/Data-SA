@@ -114,6 +114,7 @@ class App {
   void kv_wrap(const char* k, const std::string& v, bool part = false);
   static void open_url(const std::string& url);  // https links only, in the system browser
   bool close_button();
+  bool float_button(const char* tip);
   // panels
   void ui_panel_find();
   void ui_panel_list(bool rank);
@@ -421,7 +422,9 @@ class App {
   int tile_windows();
   nlohmann::json layout_json() const;
   void layout_from(const nlohmann::json& j);
-  void cycle_focus();
+  void cycle_focus(int dir = 1);
+  void windows_step_aside();
+  std::string aside_sig_;
   void poll_extras();
 
   // the website's municipality and ward cards (app_webcard.cpp, data from tools/webcards)
@@ -494,6 +497,82 @@ class App {
   float free_right() const;
   float free_top() const;
   float free_bottom() const;
+  // Analyse (app_ana.cpp, website ana_block.js / ana2_block.js)
+  struct Trace {
+    struct F { std::string key, name, op; double lon = 0, lat = 0, kv = 0, mw = 0; int kind = 0; };
+    struct E { int a = 0, b = 0, g = 0; double kv = 0, km = 0; bool inf = false; };
+    std::vector<F> f;
+    std::vector<E> e;
+    std::vector<std::vector<std::array<double, 2>>> g;
+    std::vector<std::vector<int>> A;
+    std::map<std::string, int> K;
+  };
+  struct Dij { std::vector<double> dist; std::vector<int> pe; };
+  struct Bridges {
+    struct Br { int ei = 0, p = 0, c = 0, cut = 0, ci = 0; };
+    struct Comp { int n = 0, src = 0; double mw = 0; std::vector<int> nodes; };
+    std::vector<Br> br;
+    std::vector<Comp> comps;
+    std::vector<int> comp, tin, ord;
+    int main = 0;
+  };
+  struct AnaNode { double lon = 0, lat = 0; ImU32 c = 0; float r = 5; };
+  struct AnaEdge { int e = 0; ImU32 c = 0; float w = 3; };
+  struct AnaItem { int node = -1, br = -1; std::string name, meta; ImU32 c = 0; };
+  struct AnaBar { std::string label; double share = 0; std::string value; ImU32 c = 0; };
+  struct Impact { bool loading = false; int zones = 0, wards = 0, works = 0; double pop = 0; std::vector<std::string> health; std::vector<const nlohmann::json*> polys; };
+  struct Ana {
+    std::string kind, kicker, title, sub, note, list_head, more, src, csv_name, title_label;
+    std::vector<std::pair<std::string, std::string>> stats, rows;
+    std::vector<AnaItem> items;
+    std::vector<AnaBar> bars;
+    std::vector<std::vector<std::string>> csv;
+    std::vector<AnaNode> nodes;
+    std::vector<AnaEdge> edges;
+    std::vector<const nlohmann::json*> polys;
+    bool circle = false, radius_chips = false, recount = false, show_near = false;
+    double clon = 0, clat = 0, ckm = 50;
+    int root = -1, edge = -1, back = -1;
+  };
+  Trace trace_;
+  JsonFuture trace_req_, ana_req_, near_req_;
+  bool trace_tried_ = false, ana_keep_ = false, present_ = false, cb_safe_ = false;
+  nlohmann::json ana_data_, near_;
+  std::vector<uint8_t> ana_base_;
+  std::optional<Bridges> ana_br_;
+  std::optional<Ana> ana_;
+  int ana_focus_ = -1, ana_pick_ = -1;  // ana_pick_: PATH waits for the second facility
+  bool ana_ready(bool quiet = false);
+  void poll_ana();
+  std::string fac_name(int i) const;
+  std::string fac_line(int i) const;
+  int fac_index_current() const;
+  Dij ana_dij(int src, int stop) const;
+  bool ana_route(const Dij& r, int src, int t, std::vector<int>& nodes, std::vector<int>& edges) const;
+  std::vector<uint8_t> ana_reach(int bn, int be) const;
+  bool ana_src(int i) const;
+  AnaNode ana_node(int i, ImU32 c, float r) const;
+  void ana_fit();
+  void ana_show(Ana a);
+  Impact ana_impact(const std::vector<int>& cut);
+  void ana_fail(int i, int edge, const std::string& label, const std::string& sub);
+  void ana_path(int s, int t);
+  void ana_fed(int i);
+  void ana_trace(int i, int hops);
+  void ana_radius(double lon, double lat, double km, const std::string& label);
+  const Bridges& ana_bridges();
+  void ana_critical();
+  void ana_islands();
+  void ana_view();
+  void ana_near();
+  void ui_panel_analyse();
+  void ana_draw();
+  void set_present(bool on);
+  void set_cb_safe(bool on);
+  int fac_find(const std::string& q) const;
+  void ana_command(const std::string& c, const std::string& a);
+  void ana_tick();
+  std::pair<std::string, std::string> ana_wait_;
 };
 
 }  // namespace gsa

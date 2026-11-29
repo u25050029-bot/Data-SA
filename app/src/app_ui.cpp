@@ -63,18 +63,23 @@ void App::ui() {
     dl->AddCircleFilled(ImVec2(float(sx), float(sy)), 3.5f, u32(kAccent));
   }
   live_draw();
+  ana_draw();
   ui_measure();
-  ui_rail();
-  ui_side();
-  ui_crumb();
-  ui_filter_strip();
-  ui_controls();
-  ui_status();
-  ui_year_bar();
+  if (!present_) {  // presentation mode (website map tools): only the map and its key
+    ui_rail();
+    ui_side();
+    ui_crumb();
+    ui_filter_strip();
+    ui_controls();
+    ui_status();
+    ui_year_bar();
+  }
   ui_col_legend();
   ui_map_key();
-  ui_windows();
-  ui_sources();
+  if (!present_) {
+    ui_windows();
+    ui_sources();
+  }
   if (catalogue_open_) ui_catalogue();
   if (!hover_name_.empty() && !dragging_ && opt_.screenshot.empty()) {
     ImGui::SetNextWindowBgAlpha(0.96f);
@@ -625,7 +630,7 @@ void App::ui_main(float x, float y, float w, float h) {
       case Panel::Layers: ui_panel_later("Layers", "Layer settings.", "C"); break;
       case Panel::Live: ui_panel_live(); break;
       case Panel::Reach: ui_panel_later("Reach", "How far you get by car, transit, walking or cycling.", "F"); break;
-      case Panel::Analyse: ui_panel_later("Analyse", "Totals for any area you draw: people, plots, grid, water.", "F"); break;
+      case Panel::Analyse: ui_panel_analyse(); break;
       case Panel::None: break;
     }
   } else {
@@ -671,7 +676,7 @@ void App::ui_dock(float x, float y, float w, float h) {
   else ImGui::TextColored(col(kMuted), "ON THE MAP");
   ImGui::PopFont();
   // Clear all, + Add
-  ImGui::SetCursorScreenPos(ImVec2(x + w - 162, y + 6));
+  ImGui::SetCursorScreenPos(ImVec2(x + w - 192, y + 6));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12);
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 3));
   ImGui::PushFont(font_mono_);
@@ -685,6 +690,14 @@ void App::ui_dock(float x, float y, float w, float h) {
   if (chip("+ Add", true, ImVec2(60, 22))) catalogue_open_ = !catalogue_open_;
   ImGui::PopStyleColor();
   ImGui::PopStyleVar(2);
+  // ⧉: On the map floats as its own window (website part 49); not inside that window itself
+  if (!layout_.layers.on) {
+    ImGui::SetCursorScreenPos(ImVec2(x + w - 30, y + 7));
+    if (ImGui::InvisibleButton("##flayersbtn", ImVec2(20, 20))) layout_command("FLOAT", "layers");
+    const bool hv = ImGui::IsItemHovered();
+    if (hv) ImGui::SetTooltip("Float On the map as its own window");
+    icons::draw(dl, icons::Id::Windows, ImVec2(x + w - 20, y + 17), 12, hv ? u32(kInk) : u32(kMuted), 1.3f);
+  }
   if (dock_folded_now_) return;
 
   // group tabs, five to a row

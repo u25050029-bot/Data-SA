@@ -52,7 +52,9 @@ Rgba muni_border();
 Rgba prov_border();
 Rgba accent();
 
-Rgba volt(double kv);               // power line / substation colour by voltage
+Rgba volt(double kv);
+void set_cb_safe(bool on);  // colour-blind safe voltage colours (website map tools)
+bool cb_safe();               // power line / substation colour by voltage
 Rgba plant(const std::string& fuel);
 Rgba party(const std::string& short_name, float alpha = 1.0f);  // ANC, DA, ... Other
 float line_width_px(double kv, bool focus);
