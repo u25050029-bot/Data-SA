@@ -753,11 +753,15 @@ void App::ui_msel_bar() {
 
 void App::ui_sel_draw() {
   auto* dl = ImGui::GetBackgroundDrawList();
-  const auto poly = [&](const json& ring, ImU32 fill, ImU32 line, float lw) {
+  // h: metres above the ground. In 3D a building's highlight sits on its roof, so the walls in front do not cover it and it
+  // does not paint over neighbouring buildings at ground level (website patch_render102 item 1)
+  const bool stand = cam_.pitch > 5 && lstate_.buildings;
+  const auto poly = [&](const json& ring, ImU32 fill, ImU32 line, float lw, double h = 0) {
     std::vector<ImVec2> pts;
     for (const auto& q : ring) {
-      double sx, sy;
-      cam_.to_screen(q[0].get<double>(), q[1].get<double>(), sx, sy);
+      double sx, sy, fx, fy;
+      cam_.to_flat(q[0].get<double>(), q[1].get<double>(), fx, fy);
+      cam_.tilt(fx, fy, stand ? h * cam_.px_per_m() : 0.0, sx, sy);
       pts.push_back(ImVec2(float(sx), float(sy)));
     }
     if (pts.size() < 3) return;
@@ -769,16 +773,16 @@ void App::ui_sel_draw() {
   if (c.kind == Card::Facility && c.props.value("layer", "") == "parcel" && panel_ == Panel::None) {
     if (c.props.contains("_ring")) poly(c.props["_ring"], 0, u32(kAccent, 0.9f), 2);
     if (c.props.contains("_blds"))
-      for (const auto& b : c.props["_blds"]) poly(b["r"], u32(kAccent, 0.42f), u32(kAccent), 1.6f);
+      for (const auto& b : c.props["_blds"]) poly(b["r"], u32(kAccent, 0.42f), u32(kAccent), 1.6f, b.value("h", 0.0));
   }
   if (c.kind == Card::Facility && c.props.value("layer", "") == "building" && c.props.contains("_ring"))
-    poly(c.props["_ring"], u32(kAccent, 0.42f), u32(kAccent), 2);
+    poly(c.props["_ring"], u32(kAccent, 0.42f), u32(kAccent), 2, c.props.value("h", 0.0));
   for (size_t i = 0; i < msel_.size(); ++i) {
     const auto& s = msel_[i];
     const auto& p = s["card"].value("props", json::object());
     if (p.contains("_ring")) poly(p["_ring"], u32(kAccent, 0.18f), u32(kAccent), 2.4f);
     if (p.contains("_blds"))
-      for (const auto& b : p["_blds"]) poly(b["r"], u32(kAccent, 0.45f), u32(kAccent), 1.2f);
+      for (const auto& b : p["_blds"]) poly(b["r"], u32(kAccent, 0.45f), u32(kAccent), 1.2f, b.value("h", 0.0));
     double sx, sy;
     cam_.to_screen(geo::mx(s.value("lon", 0.0)), geo::my(s.value("lat", 0.0)), sx, sy);
     const ImVec2 q{float(sx), float(sy)};

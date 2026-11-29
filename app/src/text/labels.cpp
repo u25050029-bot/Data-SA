@@ -193,6 +193,25 @@ bool Engine::place_line(const LineLabel& l, const Run& run, size_t, float d, con
   return true;
 }
 
+const Run& Engine::shaped(const Style& st, const std::string& text) {
+  if (runs_gen_ != atlas_.generation() || runs_.size() > 20000) {
+    runs_.clear();
+    runs_gen_ = atlas_.generation();
+  }
+  std::string key;
+  key.reserve(text.size() + 24);
+  key += std::to_string(st.font);
+  key += '|';
+  key += std::to_string(st.size);
+  key += '|';
+  key += std::to_string(st.spacing_em);
+  key += '|';
+  key += text;
+  auto it = runs_.find(key);
+  if (it == runs_.end()) it = runs_.emplace(std::move(key), shape(atlas_, st, text)).first;
+  return it->second;
+}
+
 void Engine::finish(double dt, std::vector<Vertex>& out) {
   out.clear();
   animating_ = false;
@@ -225,7 +244,10 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
     if (!it.line) {
       const auto& l = points_[it.index];
       if (l.opacity <= 0.003f || !done.emplace(l.key, true).second) continue;
-      const Run run = l.text.empty() ? Run{} : shape(atlas_, l.style, l.text);
+      // a label well outside the view cannot place: skip shaping it
+      if (l.x < view_.x0 - 400 || l.x > view_.x1 + 400 || l.y < view_.y0 - 200 || l.y > view_.y1 + 200) continue;
+      static const Run kEmpty{};
+      const Run& run = l.text.empty() ? kEmpty : shaped(l.style, l.text);
       const float baseline_off = l.style.size * 0.34f;
       bool icon_ok = true;
       Rect icon_box{};
@@ -272,11 +294,19 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
 
     const auto& l = lines_[it.index];
     if (l.opacity <= 0.003f || l.pts.size() < 2 || l.text.empty()) continue;
+    {  // a line wholly off the view cannot carry its label
+      float x0 = l.pts[0][0], x1 = x0, y0 = l.pts[0][1], y1 = y0;
+      for (const auto& q : l.pts) {
+        x0 = std::min(x0, q[0]), x1 = std::max(x1, q[0]);
+        y0 = std::min(y0, q[1]), y1 = std::max(y1, q[1]);
+      }
+      if (x1 < view_.x0 || x0 > view_.x1 || y1 < view_.y0 || y0 > view_.y1) continue;
+    }
     std::vector<float> cum{0};
     for (size_t i = 1; i < l.pts.size(); ++i)
       cum.push_back(cum.back() + std::hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1]));
     const float total = cum.back();
-    const Run run = shape(atlas_, l.style, l.text);
+    const Run& run = shaped(l.style, l.text);
     if (run.width + 8 > total) continue;
     // the reversed line, for anchors where the forward direction would put the text upside down
     LineLabel rev = l;

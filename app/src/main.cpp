@@ -87,6 +87,7 @@ int main(int argc, char** argv) {
       opt.spot = std::make_pair(lon, lat);
     }
     else if (a == "--bench") opt.bench = true;
+    else if (a == "--bench3d") opt.bench = opt.bench3d = true;
     else if (a == "--frames") opt.max_frames = std::atoi(val().c_str());
     else if (a == "--assets") opt.assets_dir = val();
     else if (a == "--size") {

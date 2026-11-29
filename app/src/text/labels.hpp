@@ -149,6 +149,10 @@ class Engine {
   CollisionIndex index_;
   std::unordered_map<std::string, Fade> fades_;
   std::unordered_map<std::string, std::vector<std::array<float, 2>>> line_anchors_;
+  // shaped runs by font/size/spacing/text, valid for one atlas generation (glyph UVs move when it clears)
+  const Run& shaped(const Style& st, const std::string& text);
+  std::unordered_map<std::string, Run> runs_;
+  int runs_gen_ = -1;
   uint64_t frame_ = 0;
   bool animating_ = false;
   size_t placed_ = 0;

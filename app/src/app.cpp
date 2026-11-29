@@ -394,6 +394,30 @@ bool App::bench_step() {
                              {28.25, -26.15, 13, 1.5},  {28.25, -26.10, 15, 1.5}, {28.25, -26.10, 9, 1.5},
                              {18.45, -33.93, 11, 2.5},  {18.60, -33.93, 11, 1.5}, {18.60, -33.93, 11, 1.5}};
   const double now = now_s();
+  if (opt_.bench3d) {
+    // 3D drag: Krugersdorp, z14.8, tilted 55, buildings, streets, labels and terrain; 3 s of pan then 3 s of turning
+    if (bench_t0_ == 0) {
+      if (frames_ == 1) {
+        cam_.cx = geo::mx(27.77), cam_.cy = geo::my(-26.10), cam_.zoom = 14.8;
+        pitch_target_ = cam_.pitch = 55;
+        lstate_.buildings = lstate_.terrain = lstate_.roads = true;
+        apply_layers();
+      }
+      if (frames_ < 400 && (frames_ < 30 || loader_->in_flight() || map_->meshing() || hf_job_.valid())) return true;
+      bench_t0_ = now;
+      bench_.clear();
+    }
+    const double t = now - bench_t0_;
+    if (t > 6) {
+      dragging_ = drag_moved_ = false;
+      return false;
+    }
+    dragging_ = drag_moved_ = true;  // counts as a gesture
+    const double dt = std::clamp(double(ImGui::GetIO().DeltaTime), 0.001, 0.1);
+    if (t < 3) cam_.pan_px(-240 * dt, -60 * dt);
+    else cam_.bearing = std::fmod(cam_.bearing + 30 * dt + 540.0, 360.0) - 180.0;
+    return true;
+  }
   if (bench_t0_ == 0) {
     if (frames_ < 30 && (loader_->in_flight() || map_->meshing() || frames_ < 3)) return true;  // the country first
     bench_t0_ = now;
@@ -1537,10 +1561,13 @@ void App::handle_input() {
       cam_.to_world(m.x, m.y, wx, wy);
       open_spot(geo::lon_of(wx), geo::lat_of(wy));
     }
-    // hover: the facility or municipality under the cursor
+    // hover: the facility or municipality under the cursor; not while the map is dragged (website patch_render102:
+    // no picking mid-gesture)
     double wx, wy;
     cam_.to_world(m.x, m.y, wx, wy);
-    if (const auto* lv = live_pick(m.x, m.y)) {
+    if (dragging_ && drag_moved_) {
+      hover_name_.clear();
+    } else if (const auto* lv = live_pick(m.x, m.y)) {
       hover_name_ = (lv->name.empty() ? lv->id : lv->name) + (lv->kind == "plane" ? " (plane)" : " (ship)");
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     } else if (const auto* r = map_->pick_icon(m.x, m.y)) {

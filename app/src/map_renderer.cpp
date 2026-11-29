@@ -676,7 +676,12 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &hf_set_, 0, nullptr);
     }
-    for (const auto& k : keys) {
+    // standing buildings go after every other tile's lines in 3D: borders, roads and highlights lie on the ground,
+    // so the walls cover them instead of the lines painting over the walls (website patch_render102 item 1)
+    const bool stand = pass == 1 && style_.extrude;
+    for (size_t ki = 0; ki < keys.size() * (stand ? 2 : 1); ++ki) {
+      const auto& k = keys[ki % keys.size()];
+      if (stand && (k.pack == "buildings") != (ki >= keys.size())) continue;
       auto it = tiles_.find(k);
       if (it == tiles_.end()) continue;
       auto& g = it->second;

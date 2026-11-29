@@ -53,6 +53,7 @@ struct AppOptions {
   bool orbit = false;
   std::optional<std::pair<double, double>> spot;  // right-click spot to open (lon, lat)
   std::string measure;  // "area:lon,lat,lon,lat,...": a finished measurement (for screenshots)
+  bool bench3d = false;       // a 3D drag over Mogale City at z14.8 with buildings and terrain (website patch_render102)
   bool bench = false;          // fly a fixed tour and print frame timings and tile coverage
   int max_frames = 0;          // quit after this many frames (0 = run until closed)
 };
