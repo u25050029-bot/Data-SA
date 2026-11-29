@@ -731,7 +731,7 @@ App::ReachRes compute(const std::vector<std::shared_ptr<const rx::Tile>>& tiles,
     put(J.lon + (st_p[0] - J.lon) * fq, J.lat + (st_p[1] - J.lat) * fq, st_t * fq);
   }
   // chamfer spread on foot: tt capped at `cap` metres off the network, tu not (for enclosed holes)
-  const float c1 = float(mPerCell / kOff), c2 = c1 * float(M_SQRT2), d1 = float(mPerCell), d2 = d1 * float(M_SQRT2), capf = float(cap);
+  const float c1 = float(mPerCell / kOff), c2 = c1 * 1.41421356f, d1 = float(mPerCell), d2 = d1 * 1.41421356f, capf = float(cap);
   const auto relax = [&](size_t k, size_t k2, float ct, float cd) {
     const float t = tt[k2] + ct;
     if (t < tt[k] && dd[k2] + cd <= capf) {
