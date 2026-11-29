@@ -336,6 +336,8 @@ void App::ui_quick(float bx, float by) {
       {"Plots", plots_on, plots_flip, avail_.count("parcels") != 0},
       {"Rivers and dams", water_on, water_flip, avail_.count("rivers") != 0},
       {"Streets", lstate_.roads, [this] { lstate_.roads = !lstate_.roads; apply_layers(); save_settings(); }, avail_.count("streets") != 0},
+      {"Buildings", lstate_.buildings, [this] { lstate_.buildings = !lstate_.buildings; apply_layers(); save_settings(); }, avail_.count("buildings") != 0},
+      {"Landmarks", lstate_.landmarks, [this] { lstate_.landmarks = !lstate_.landmarks; apply_layers(); save_settings(); }, avail_.count("pois") != 0},
       {"Street names", lstate_.street_names, [this] { lstate_.street_names = !lstate_.street_names; apply_layers(); save_settings(); }, true},
   };
   // a row of chips to the left of the map buttons, as on the website
@@ -760,7 +762,10 @@ bool App::float_frame(const char* id, const char* title, WinRect& r, bool* dock,
 // another edge or the sidebar comes back, a window that would sit on top of them moves to the
 // nearest free spot.
 void App::windows_step_aside() {
-  const std::string sig = layout_.rail + "|" + layout_.side + "|" + (side_open_ ? "1" : "0") + "|" + std::to_string(int(side_w()));
+  // website parts 50 and 52: the bar or sidebar changing, a window floated, or a card or panel opening in the sidebar
+  const std::string sig = layout_.rail + "|" + layout_.side + "|" + (side_open_ ? "1" : "0") + "|" + std::to_string(int(side_w())) + "|" +
+                          (layout_.search.on ? "s" : "") + (layout_.layers.on ? "l" : "") + (layout_.find.on ? "f" : "") + "|" +
+                          std::to_string(pops_.size()) + "|" + std::to_string(cards_.size()) + "|" + std::to_string(int(panel_));
   if (sig == aside_sig_) return;
   const bool first = aside_sig_.empty();
   aside_sig_ = sig;

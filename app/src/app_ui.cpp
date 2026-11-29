@@ -720,7 +720,7 @@ void App::ui_dock(float x, float y, float w, float h) {
   ImGui::PopFont();
 
   // layer rows
-  const float rows_y = y + 36 + 2 * (th + 4) + 4, base_h = 34;
+  const float rows_y = y + 36 + 2 * (th + 4) + 4, base_h = 4;  // website part 53: base map switches live in the MAP strip only
   ImGui::SetCursorScreenPos(ImVec2(x + pad, rows_y));
   ImGui::BeginChild("##rows", ImVec2(w - 2 * pad, h - (rows_y - y) - base_h - 2));
   std::vector<const layers::Def*> rows;
@@ -833,34 +833,6 @@ void App::ui_dock(float x, float y, float w, float h) {
   dock_rows_used_ = group_tab_ == "on" ? ImGui::GetCursorPosY() : 1e4f;  // the dock shrinks to what it lists
   ImGui::EndChild();
 
-  // base map toggles
-  const float by = y + h - base_h + 4;
-  dl->AddText(font_mono_, 10.5f, ImVec2(x + 12, by + 6), u32(kMuted), "BASE");
-  ImGui::SetCursorScreenPos(ImVec2(x + 52, by));
-  struct Base {
-    const char* name;
-    bool* v;
-    bool ready;
-  };
-  Base base[] = {{"Roads", &lstate_.roads, avail_.count("streets") != 0},
-                 {"Terrain", &lstate_.terrain, avail_.count("relief") != 0},
-                 {"Names", &lstate_.names, true},
-                 {"Buildings", &lstate_.buildings, avail_.count("buildings") != 0},
-                 {"Landmarks", &lstate_.landmarks, avail_.count("pois") != 0}};
-  for (auto& b : base) {
-    const float bw = ImGui::CalcTextSize(b.name).x + 14;
-    if (chip(b.name, *b.v && b.ready, ImVec2(bw, 24), true)) {
-      if (b.ready) {
-        *b.v = !*b.v;
-        apply_layers();
-        save_settings();
-      } else if (b.v == &lstate_.terrain) toast("Terrain needs the relief image pack (raster-relief)");
-      else if (b.v == &lstate_.buildings) toast("Buildings need the buildings pack (buildings)");
-      else toast(std::string(b.name) + " need the base map pack (base)");
-    }
-    ImGui::SameLine(0, 5);
-  }
-  ImGui::NewLine();
 }
 
 // ------------------------------------------------------------------ catalogue
