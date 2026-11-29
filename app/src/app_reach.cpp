@@ -957,8 +957,36 @@ App::ReachRes compute(const std::vector<std::shared_ptr<const rx::Tile>>& tiles,
 
 // ------------------------------------------------------------------ running
 
+// Website part 59: one Measure tool. The tabs over both cards; a tab of the other card swaps the tool in place.
+bool App::ms_tabs(float) {
+  using measure::Mode;
+  const std::pair<Mode, const char*> modes[] = {{Mode::Path, "Path"}, {Mode::Area, "Area"}, {Mode::Circle, "Circle"}, {Mode::Route, "Along roads"}};
+  bool switched = false;
+  for (const auto& [mo, label] : modes) {
+    if (chip(label, !rx_on_ && measure_mode_ == mo, ImVec2(ImGui::CalcTextSize(label).x + 14, 26))) {
+      measure_mode_ = mo;
+      if (rx_on_) {
+        rx_toggle(false);
+        panel_ = Panel::Measure;
+        measuring_ = true;
+        side_open_ = true;
+        switched = true;
+      }
+      measure_reset();
+    }
+    ImGui::SameLine(0, 4);
+  }
+  if (chip("Travel time", rx_on_, ImVec2(ImGui::CalcTextSize("Travel time").x + 14, 26)) && !rx_on_) {
+    rx_toggle(true);
+    switched = true;
+  }
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far you can get in a given time (G)");
+  return switched;
+}
+
 void App::rx_toggle(bool on) {
   rx_on_ = on;
+  if (on) ms_last_reach_ = true;
   if (on && measuring_) {
     measuring_ = false;
     if (panel_ == Panel::Measure) panel_ = Panel::None;
@@ -1226,13 +1254,23 @@ void App::ui_reach() {
   auto* dl = ImGui::GetWindowDrawList();
   bool rerun = false;
   ImGui::PushFont(font_head_);
-  ImGui::TextUnformatted("Reach");
+  ImGui::TextUnformatted("Measure");
   ImGui::PopFont();
   ImGui::SameLine(0, 8);
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(col(kMuted), "How far can you get?");
+  ImGui::TextColored(col(kMuted), "Travel time: how far can you get?");
   ImGui::SameLine(ImGui::GetWindowWidth() - 34);
   if (ImGui::SmallButton("\xc3\x97##rx")) rx_toggle(false);
+  // website part 59: the Measure tabs, Travel time pressed
+  ImGui::PushFont(font_mono_);
+  const bool sw = ms_tabs(0);
+  ImGui::PopFont();
+  if (sw || !rx_on_) {
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
+    return;
+  }
   // mode
   static const char* const M[] = {"Car", "Public transport", "Walk", "Cycle"};
   ImGui::PushFont(font_mono_);
@@ -1409,7 +1447,7 @@ bool App::chord_key() {
       if (!ImGui::IsKeyPressed(k, false)) continue;
       chord_until_ = 0;
       switch (c) {
-        case 's': catalogue_open_ = !catalogue_open_; break;
+        case 's': open_panel(Panel::Data); break;
         case 't': ana_command("TR", ""); break;
         case 'l': run_command("LIST"); break;
         case 'k': open_panel(Panel::Keys); break;

@@ -106,6 +106,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
   const auto& sd = settings_->data();
   try {  // settings::sanitize drops wrong-typed values; anything it misses must not stop start-up either
   side_open_ = sd.value("side_open", true);
+  if (sd.contains("fbSplit") && sd["fbSplit"].is_number()) split_h_ = sd["fbSplit"].get<float>();
   if (opt_.screenshot.empty() || !opt_.settings_path.empty()) {  // screenshots read an explicit settings file
     rules_ = find::rules_from(sd.value("find_rules", json::array()));
     if (sd.contains("base") && sd["base"].is_object()) {
@@ -117,6 +118,8 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
       lstate_.landmarks = b.value("landmarks", lstate_.landmarks);
       lstate_.provinces = b.value("provinces", lstate_.provinces);
       lstate_.street_names = b.value("street_names", lstate_.street_names);
+      lstate_.munis = b.value("munis", lstate_.munis);
+      lstate_.suburbs = b.value("suburbs", lstate_.suburbs);
     }
     if (sd.contains("filter") && sd["filter"].is_object()) {
       const auto& j = sd["filter"];
@@ -236,7 +239,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
     else if (p == "keys") open_panel(Panel::Keys);
     else if (p == "analyse") open_panel(Panel::Analyse);
     else if (p == "reach") rx_toggle(true);
-    else if (p == "catalogue") catalogue_open_ = true;
+    else if (p == "catalogue" || p == "data") open_panel(Panel::Data);
   }
   // a scripted run: commands separated by ";" run one per frame once the map is up
   for (size_t a = 0; a <= opt_.command.size();) {
@@ -501,9 +504,21 @@ void App::frame() {
   if (pick_at_ && !fly_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing()) {
     double sx, sy;
     cam_.to_screen(geo::mx(pick_at_->first), geo::my(pick_at_->second), sx, sy);
+    double wx, wy;
+    cam_.to_world(sx, sy, wx, wy);
+    const Card before = cards_.back();
+    const size_t before_n = cards_.size();
+    const Panel before_p = panel_;
     pick_at_.reset();
     if (const auto h = map_->pick_web(sx, sy, cam_)) open_web(*h);
+    else if (open_building(wx, wy)) {
+    } else if (const auto* f = map_->pick(wx, wy, "municipality", cam_.zoom); f && pick_ctrl_) open_area(f->str("id"), false);
     else toast("Nothing drawn there");
+    if (pick_ctrl_) {  // PICK ctrl lon,lat: a scripted ctrl-click
+      msel_click(before, before_n);
+      panel_ = before_p;
+    }
+    pick_ctrl_ = false;
   }
   const double f1 = now_s();
   const double fn0 = now_s();
@@ -534,6 +549,7 @@ void App::frame() {
   ui();
   track_changes();
   ImGui::Render();
+  chrome_fade();
 
   // labels go where the interface left room; screenshots skip the fades
   const double now = now_s();
@@ -788,6 +804,7 @@ void App::set_filter(const layers::Filters& f) {
 }
 
 void App::apply_layers() {
+  data_used_note();
   map_->set_style(map_style_now());
   // only fetch the website packs whose layers are on
   const auto want = layers::packs_needed(lstate_, pack_layers_);
@@ -851,11 +868,43 @@ void App::open_web(const MapRenderer::WebHit& h) {
     else if (const auto* b = std::get_if<bool>(&v)) c.props[k] = *b;
   }
   c.props["layer"] = h.layer;
-  c.id = h.layer + ":" + c.props.value("name", std::string()) + ":" + std::to_string(c.lon) + std::to_string(c.lat);
+  if (h.layer == "parcel") {  // website fb102: the plot's outline, for its buildings and the highlight
+    json r = json::array();
+    for (const auto& [x, y] : map_->web_ring(h)) r.push_back({x, y});
+    c.props["_ring"] = r;
+    if (c.props.contains("sg21")) c.id = "parcel:" + c.props["sg21"].get<std::string>();
+  }
+  if (c.id.empty()) c.id = h.layer + ":" + c.props.value("name", std::string()) + ":" + std::to_string(c.lon) + std::to_string(c.lat);
   if (cards_.back().kind == Card::Facility && cards_.back().id == c.id) return;
   cards_.push_back(c);
   panel_ = Panel::None;
   side_open_ = true;
+}
+
+bool App::open_building(double wx, double wy) {
+  if (!lstate_.buildings || cam_.zoom < 13) return false;
+  const auto b = map_->building_at(wx, wy);
+  if (!b) return false;
+  Card c;
+  c.kind = Card::Facility;
+  double cx = 0, cy = 0;
+  json r = json::array();
+  for (const auto& [x, y] : b->ring) {
+    r.push_back({x, y});
+    cx += x, cy += y;
+  }
+  cx /= double(b->ring.size()), cy /= double(b->ring.size());
+  c.lon = geo::lon_of(cx);
+  c.lat = geo::lat_of(cy);
+  c.props = {{"layer", "building"}, {"_ring", r}, {"h", b->h}, {"m2", b->m2}, {"k", b->k}};
+  char id[64];
+  std::snprintf(id, sizeof id, "bld:%.6f,%.6f", c.lon, c.lat);
+  c.id = id;
+  if (cards_.back().kind == Card::Facility && cards_.back().id == c.id) return true;
+  cards_.push_back(c);
+  panel_ = Panel::None;
+  side_open_ = true;
+  return true;
 }
 
 void App::open_spot(double lon, double lat) {
@@ -873,6 +922,10 @@ void App::open_panel(Panel p) {
   if (p == Panel::Reach) {  // the website's Reach is a card over the map, not a panel
     rx_toggle(!rx_on_);
     return;
+  }
+  if (p == Panel::Measure && rx_on_) {  // website part 59: the Distance tab of the same tool
+    rx_toggle(false);
+    panel_ = Panel::None;
   }
   panel_ = panel_ == p ? Panel::None : p;
   if (p == Panel::Measure) {
@@ -925,6 +978,11 @@ void App::close_top() {
 float App::side_w() const {
   if (cam_.w < 1100) return kSideW;
   if (panel_ == Panel::Find && find_tab_ == 2 && cmp_.size() >= 3) return 560.0f;
+  if (panel_ == Panel::Find && find_tab_ == 3) {  // groups side by side
+    size_t n = 0;
+    for (const auto& g : groups_) n += g.value("items", nlohmann::json::array()).empty() ? 0 : 1;
+    if (n >= 3) return 560.0f;
+  }
   // the watchlist widens while it shows 4 or more columns (website part 10)
   if (panel_ == Panel::Watch && settings_) {
     const auto& L = settings_->data().value("mon", nlohmann::json::array());
@@ -1109,7 +1167,8 @@ void App::save_settings() {
   }
   d["base"] = json{{"roads", lstate_.roads}, {"terrain", lstate_.terrain}, {"names", lstate_.names},
                    {"buildings", lstate_.buildings}, {"landmarks", lstate_.landmarks},
-                   {"provinces", lstate_.provinces}, {"street_names", lstate_.street_names}};
+                   {"provinces", lstate_.provinces}, {"street_names", lstate_.street_names},
+                   {"munis", lstate_.munis}, {"suburbs", lstate_.suburbs}};
   d["layer_opts"] = lstate_.opts;
   d["year"] = lstate_.year;
   d["col"] = col_key_;
@@ -1241,6 +1300,12 @@ bool App::run_command(const std::string& line) {
     }
   } else if (c == "FIT") {
     fly_to(25.2, -28.8, 5.4);
+  } else if (c == "DATA") {  // website part 58
+    std::snprintf(cat_query_, sizeof cat_query_, "%s", a.c_str());
+    panel_ = Panel::Data;
+    side_open_ = true;
+  } else if (c == "GROUP") {  // website part 60
+    group_command(a);
   } else if (c == "ADD" || c == "SHOW") {
     if (const auto* d = layer_arg()) {
       if (c == "SHOW" && lstate_.hidden.erase(d->id)) {
@@ -1520,6 +1585,11 @@ void App::handle_input() {
       if (!drag_moved_ && !io.WantCaptureMouse) {
         double wx, wy;
         cam_.to_world(m.x, m.y, wx, wy);
+        // website fb102: ctrl-click selects (again deselects) what a click would open
+        const bool sel = io.KeyCtrl && !measuring_ && !rx_on_;
+        const Card before = cards_.back();
+        const size_t before_n = cards_.size();
+        const Panel before_p = panel_;
         if (measuring_) {
           measure_click(m.x, m.y, wx, wy);
         } else if (rx_on_) {
@@ -1531,8 +1601,13 @@ void App::handle_input() {
           open_facility(*r);
         } else if (const auto h = map_->pick_web(m.x, m.y, cam_)) {
           open_web(*h);
+        } else if (open_building(wx, wy)) {
         } else if (const auto* f = map_->pick(wx, wy, "municipality", cam_.zoom)) {
           open_area(f->str("id"), false);
+        }
+        if (sel) {
+          msel_click(before, before_n);
+          panel_ = before_p;
         }
       }
     }
@@ -1580,7 +1655,7 @@ void App::handle_input() {
     if (ImGui::IsKeyPressed(ImGuiKey_W, false) && !shift) open_spot(geo::lon_of(cam_.cx), geo::lat_of(cam_.cy));
     if (ImGui::IsKeyPressed(ImGuiKey_W, false) && shift) open_panel(Panel::Watch);
     if (ImGui::IsKeyPressed(ImGuiKey_KeypadMultiply, false) || (shift && ImGui::IsKeyPressed(ImGuiKey_8, false))) watch_current();
-    if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) catalogue_open_ = !catalogue_open_;
+    if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) open_panel(Panel::Data);
     if (measuring_ && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) &&
         measure_.size() >= 2)
       measure_done_ = true;
@@ -1595,7 +1670,9 @@ void App::handle_input() {
     const std::string navn = nav ? nav->Name : "";
     const bool in_float = navn.rfind("##fsearch", 0) == 0 || navn.rfind("##flayers", 0) == 0 || navn.rfind("##ffind", 0) == 0 || navn.rfind("##pop", 0) == 0;
     if (shift && ImGui::IsKeyPressed(ImGuiKey_P, false)) set_present(!present_);
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && (present_ || ana_pick_ >= 0)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !msel_.empty()) {
+      msel_.clear();  // website fb102: Esc clears the ctrl-click selection first
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && (present_ || ana_pick_ >= 0)) {
       if (ana_pick_ >= 0) toast("Path cancelled");
       ana_pick_ = -1;
       present_ = false;

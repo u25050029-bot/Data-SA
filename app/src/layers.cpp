@@ -439,6 +439,9 @@ std::set<std::string> packs_needed(const State& s, const std::map<std::string, s
     }
   }
   if (s.terrain && pack_layers.count("raster-relief")) want.insert("raster-relief");
+  if (s.suburbs)
+    for (const auto& [pack, ls] : pack_layers)
+      if (pack.rfind("web-", 0) == 0 && std::find(ls.begin(), ls.end(), "x_sub") != ls.end()) want.insert(pack);
   for (const auto& rp : tl_rasters(s))
     if (pack_layers.count(rp)) want.insert(rp);
   return want;
@@ -449,7 +452,7 @@ MapStyle map_style(const State& s) {
   if (s.shows("c:pop")) m.fill = style::Topic::People;
   else if (s.shows("c:val")) m.fill = style::Topic::Property;
   else if (s.shows("c:muni") || s.shows("c:ward")) m.fill = style::Topic::Elections;
-  m.muni_borders = true;  // municipal borders stay as orientation, like the website's base map
+  m.muni_borders = s.munis;  // municipal borders stay as orientation unless switched off (website fb102)
   m.lines = s.shows("lines");
   m.subs = s.shows("subs");
   m.plants = s.shows("plants");
@@ -488,6 +491,8 @@ MapStyle map_style(const State& s) {
     if (id == "x:tl") e.year = s.year;
     m.extra.push_back(e);
   }
+  // suburb borders (website fb102): outlines of the suburb set, dashed, from zoom 9, over the layers
+  if (s.suburbs) m.extra.push_back({Extra::Border, "x_sub", Swatch::Line, style::hex("#c9d6de", 0.5f).packed()});
   return m;
 }
 

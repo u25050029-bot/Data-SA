@@ -58,6 +58,7 @@ struct State {
   std::string focus;
   bool names = true, roads = true, terrain = true, buildings = false, landmarks = true;
   bool provinces = true, street_names = true;  // the website's quick map toggles
+  bool munis = true, suburbs = false;          // municipal and suburb borders (website fb102)
   std::map<std::string, std::string> opts;  // layer id -> option value (LayerOption)
   int year = 2026;  // the year slider (x:tl)
   bool operator==(const State&) const = default;
@@ -106,7 +107,7 @@ const LayerOption* option_for(const std::string& id);
 std::vector<std::string> tl_rasters(const State& s);  // year slider image packs, bottom first
 
 struct Extra {
-  enum Mode { Auto, Outline, Party, Plots } mode = Auto;
+  enum Mode { Auto, Outline, Party, Plots, Border } mode = Auto;  // Border: dashed suburb outlines from zoom 9
   std::string layer;  // vector layer name in the pack
   Swatch swatch = Swatch::Fill;
   uint32_t rgba = 0;

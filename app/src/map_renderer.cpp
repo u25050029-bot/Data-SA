@@ -912,6 +912,7 @@ std::optional<MapRenderer::WebHit> MapRenderer::pick_web(double sx, double sy, c
   if (wx < 0 || wy < 0 || wx >= 1 || wy >= 1) return std::nullopt;
   const double scale = cam.scale();
   for (auto e = style_.extra.rbegin(); e != style_.extra.rend(); ++e) {
+    if (e->mode == layers::Extra::Border && (cam.zoom < 9 || cam.zoom >= 14)) continue;  // suburb borders: not clickable from 14
     // the most detailed drawn tile that holds the point
     const TileKey* best = nullptr;
     for (const auto& k : keys_) {
@@ -959,7 +960,89 @@ std::optional<MapRenderer::WebHit> MapRenderer::pick_web(double sx, double sy, c
           }
       }
     }
-    if (hit) return WebHit{hit, e->layer, hx, hy};
+    if (hit) return WebHit{hit, e->layer, hx, hy, uint32_t(best->id.z), best->id.x, best->id.y};
+  }
+  return std::nullopt;
+}
+
+namespace {
+bool pip_world(const std::vector<std::pair<double, double>>& r, double x, double y) {
+  bool in = false;
+  for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++)
+    if ((r[i].second > y) != (r[j].second > y) && x < (r[j].first - r[i].first) * (y - r[i].second) / (r[j].second - r[i].second) + r[i].first)
+      in = !in;
+  return in;
+}
+}  // namespace
+
+std::vector<std::pair<double, double>> MapRenderer::web_ring(const WebHit& h) const {
+  std::vector<std::pair<double, double>> out;
+  if (!h.feature || h.feature->type != mvt::GeomType::Polygon || h.feature->parts.empty()) return out;
+  const double n = double(1u << h.tz);
+  for (const auto& p : h.feature->parts[0]) out.push_back({(h.tx + double(p.x)) / n, (h.ty + double(p.y)) / n});
+  return out;
+}
+
+std::vector<MapRenderer::Bld> MapRenderer::buildings_in(const std::vector<std::pair<double, double>>& ring) const {
+  std::vector<Bld> out;
+  if (ring.size() < 3) return out;
+  double x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const auto& [x, y] : ring) x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+  const double lat = geo::lat_of((y0 + y1) / 2), mpu = 40075016.686 * std::cos(lat * 3.14159265358979 / 180);  // metres per world unit
+  std::set<std::pair<long long, long long>> seen;
+  for (const auto& [k, t] : tiles_) {
+    if (k.pack != "buildings" || !t.tile) continue;
+    const double n = double(1u << k.id.z);
+    const double tx0 = k.id.x / n, ty0 = k.id.y / n, tx1 = (k.id.x + 1) / n, ty1 = (k.id.y + 1) / n;
+    if (tx1 < x0 || tx0 > x1 || ty1 < y0 || ty0 > y1) continue;
+    const auto* l = t.tile->layer("building");
+    if (!l) continue;
+    for (const auto& f : l->features) {
+      if (f.parts.empty() || f.parts[0].size() < 3) continue;
+      const auto& r = f.parts[0];
+      const double fx = (k.id.x + double(r[0].x)) / n, fy = (k.id.y + double(r[0].y)) / n;
+      const double pad = 0.0005 / 360;  // about 50 m
+      if (fx < x0 - pad || fx > x1 + pad || fy < y0 - pad || fy > y1 + pad) continue;
+      Bld b;
+      double cx = 0, cy = 0, a = 0;
+      for (const auto& p : r) {
+        b.ring.push_back({(k.id.x + double(p.x)) / n, (k.id.y + double(p.y)) / n});
+        cx += b.ring.back().first, cy += b.ring.back().second;
+      }
+      cx /= double(r.size()), cy /= double(r.size());
+      if (!pip_world(ring, cx, cy)) continue;
+      if (!seen.insert({std::llround(cx * 1e9), std::llround(cy * 1e9)}).second) continue;
+      for (size_t i = 0, j = b.ring.size() - 1; i < b.ring.size(); j = i++) a += b.ring[j].first * b.ring[i].second - b.ring[i].first * b.ring[j].second;
+      b.m2 = std::abs(a) / 2 * mpu * mpu;
+      b.h = f.num("h").value_or(4);
+      b.k = int(f.num("k").value_or(3));
+      out.push_back(std::move(b));
+    }
+  }
+  return out;
+}
+
+std::optional<MapRenderer::Bld> MapRenderer::building_at(double wx, double wy) const {
+  const double d = 1e-7;  // a tiny ring around the point: the building whose centre is nearest and holds it
+  for (const auto& [k, t] : tiles_) {
+    if (k.pack != "buildings" || !t.tile) continue;
+    const double n = double(1u << k.id.z);
+    if (uint32_t(wx * n) != k.id.x || uint32_t(wy * n) != k.id.y) continue;
+    const auto* l = t.tile->layer("building");
+    if (!l) continue;
+    const float tx = float(wx * n - k.id.x), ty = float(wy * n - k.id.y);
+    for (const auto& f : l->features) {
+      if (f.parts.empty() || f.parts[0].size() < 3) continue;
+      const auto& r0 = f.parts[0][0];
+      if (std::abs(r0.x - tx) > 0.01f || std::abs(r0.y - ty) > 0.01f) continue;
+      if (!mvt::point_in_polygon(f, tx, ty)) continue;
+      std::vector<std::pair<double, double>> ring;
+      for (const auto& p : f.parts[0]) ring.push_back({(k.id.x + double(p.x)) / n, (k.id.y + double(p.y)) / n});
+      auto v = buildings_in(ring);
+      for (auto& b : v)
+        if (std::abs(b.ring[0].first - ring[0].first) < d && std::abs(b.ring[0].second - ring[0].second) < d) return b;
+      if (!v.empty()) return v[0];
+    }
   }
   return std::nullopt;
 }

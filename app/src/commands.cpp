@@ -35,6 +35,8 @@ const std::vector<Spec>& all() {
       {"KEEP", "", "Keep the open card in view while you open another (2 at most)", true},
       {"CMP", "", "Compare municipalities side by side (adds the open one)", true},
       {"REPORT", "", "Save a one-page report of the open card, with a map", true},
+      {"DATA", "word", "Every layer we hold, by topic: turn any of them on", true},
+      {"GROUP", "ADD [group] \xc2\xb7 NEW name \xc2\xb7 DEL name", "Your own groups of places, compared side by side", true},
       {"HIST", "", "History of changes; Ctrl Z undoes, Ctrl Shift Z redoes", true},
       {"SAVE", "name", "Save this view", true},
       {"VIEW", "name", "Open a saved view", true},

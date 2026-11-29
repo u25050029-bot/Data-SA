@@ -48,6 +48,26 @@ void add_line(const mvt::Ring& r, float hw, uint32_t rgba, float minz, bool dash
   }
 }
 
+// A ring dashed by length (on / off in tile units), leaving out edges along the tile's clip border (website fb102 suburb borders).
+void add_dashed(const mvt::Ring& r, float hw, uint32_t rgba, float minz, float on, float off, std::vector<Vertex>& out) {
+  const auto edge = [](float a, float b) { return a == b && (a <= 0.0005f || a >= 0.9995f); };
+  double phase = 0;
+  for (size_t i = 0; i + 1 < r.size(); ++i) {
+    const float x0 = r[i].x, y0 = r[i].y, x1 = r[i + 1].x, y1 = r[i + 1].y;
+    if (edge(x0, x1) || edge(y0, y1)) continue;
+    const double len = std::hypot(double(x1 - x0), double(y1 - y0)), period = double(on) + double(off);
+    if (len <= 0) continue;
+    // whole periods from the running phase, so a dash that crosses a vertex carries on
+    for (double s = -std::fmod(phase, period); s < len; s += period) {
+      const double a = std::max(0.0, s), b = std::min(len, s + double(on));
+      if (b <= a) continue;
+      add_line({{float(x0 + (x1 - x0) * a / len), float(y0 + (y1 - y0) * a / len)}, {float(x0 + (x1 - x0) * b / len), float(y0 + (y1 - y0) * b / len)}},
+               hw, rgba, minz, false, out);
+    }
+    phase = std::fmod(phase + len, period);
+  }
+}
+
 void add_square(float x, float y, float h, uint32_t rgba, float minz, std::vector<Vertex>& out) {
   const Vertex a{x, y, -h, -h, rgba, minz}, b{x, y, h, -h, rgba, minz}, c{x, y, h, h, rgba, minz}, d{x, y, -h, h, rgba, minz};
   out.insert(out.end(), {a, b, c, a, c, d});
@@ -356,7 +376,9 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
         }
         switch (f.type) {
           case mvt::GeomType::Polygon: {
-            if (e.mode == layers::Extra::Outline) {
+            if (e.mode == layers::Extra::Border) {
+              for (const auto& ring : f.parts) add_dashed(ring, 0.55f, e.rgba, 9.0f, 0.003f, 0.0045f, out.lines);
+            } else if (e.mode == layers::Extra::Outline) {
               outline(f, 0.45f, with_alpha(base, 0.8f), 0, out.lines);
             } else if (e.mode == layers::Extra::Plots) {
               // the website's plots: value bands, outlines once the plots are big enough to read

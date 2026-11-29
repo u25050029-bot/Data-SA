@@ -216,6 +216,11 @@ void App::web_fn_strip(const json& fns) {
     }
     if (click) run_fn(code);
   }
+  {  // website part 60: "+ Group" on every card
+    const auto [click, hov] = button("GRP", "+ Group", false);
+    if (hov) ImGui::SetTooltip("Add this place to your group (GROUP ADD) \xc2\xb7 compare groups under Find \xe2\x80\xba Groups");
+    if (click) grp_add_card("");
+  }
   if (hidden) {
     const std::string more = fn_more_ ? std::string("\xe2\x88\x92") : "+" + std::to_string(hidden);
     const auto [click, hov] = button(more, "", false);
@@ -259,6 +264,7 @@ void App::web_dl(const json& rows, const std::string& key, bool numbers) {
   for (const auto& r : rows) {
     ImGui::PushID(i++);
     const std::string k = str(r, "k"), v = str(r, "v"), n = str(r, "n"), kc = str(r, "kc"), href = str(r, "href");
+    cap_row(k, v);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float kh = flow(ImVec2(p.x, p.y + 1), kLabelW, {{k, font_small_, 13, u32(kMuted)}}, false);
     float vh = 0;
@@ -370,6 +376,7 @@ void App::web_blocks(const json& blocks, const std::string& key, double lon, dou
       }
       const ImVec2 p = ImGui::GetCursorScreenPos();
       const std::string tag = str(b, "tag"), kind = upper(str(b, "kind"));
+      cap_title(str(b, "h"), kind);
       const ImVec2 ts = font_mono_->CalcTextSizeA(10.5f, FLT_MAX, 0, tag.c_str());
       dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + ts.x + 10, p.y + 17), web_colour(str(b, "tagc")), 3);
       dl->AddText(font_mono_, 10.5f, ImVec2(p.x + 5, p.y + 2.5f), u32(kAccentInk), tag.c_str());

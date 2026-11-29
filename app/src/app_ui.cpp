@@ -66,6 +66,15 @@ void App::ui() {
   ana_draw();
   rx_draw();
   ui_measure();
+  ui_sel_draw();
+  // website fb102 (and part 40): while the map moves under the pointer the panels fade (side, key, MAP toggles to 10%,
+  // rail, crumb and buttons to 22%) so the map shows through; they come back as soon as it stops
+  {
+    const bool moving = (dragging_ && drag_moved_ && !ImGui::GetIO().KeyCtrl) || zoom_goal_.has_value() || fling_vx_ != 0 || fling_vy_ != 0;
+    const float dt = std::max(1e-3f, ImGui::GetIO().DeltaTime);
+    chrome_t_ += ((moving ? 1.0f : 0.0f) - chrome_t_) * std::min(1.0f, dt / 0.15f);
+    if (!moving && chrome_t_ < 0.01f) chrome_t_ = 0;
+  }
   if (!present_) {  // presentation mode (website map tools): only the map and its key
     ui_rail();
     ui_side();
@@ -74,6 +83,7 @@ void App::ui() {
     ui_controls();
     ui_status();
     ui_year_bar();
+    ui_msel_bar();
   }
   ui_col_legend();
   ui_map_key();
@@ -82,7 +92,6 @@ void App::ui() {
     ui_sources();
     ui_reach();
   }
-  if (catalogue_open_) ui_catalogue();
   if (!hover_name_.empty() && !dragging_ && opt_.screenshot.empty()) {
     ImGui::SetNextWindowBgAlpha(0.96f);
     ImGui::BeginTooltip();
@@ -92,6 +101,22 @@ void App::ui() {
   resume_tick();
   ui_chord();
   ui_toast();
+}
+
+// While the map moves the panels fade, as on the website (fb102: side, key and MAP toggles to 10%; part 40: rail, crumb and
+// map buttons to 22%). Done on the finished vertices so hand-drawn parts fade with the widgets.
+void App::chrome_fade() {
+  if (chrome_t_ <= 0) return;
+  const float side = 1.0f - 0.9f * chrome_t_, chrome = 1.0f - 0.78f * chrome_t_;
+  for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows) {
+    if (!w->WasActive || !w->DrawList) continue;
+    const std::string n = w->RootWindow ? w->RootWindow->Name : w->Name;
+    float a = 1;
+    if (n == "##side" || n == "##sidetab" || n == "##mapkey" || n == "##colleg" || n == "##quick" || n == "##msel") a = side;
+    else if (n == "##rail" || n == "##crumb" || n == "##ctrls") a = chrome;
+    if (a >= 1) continue;
+    for (auto& v : w->DrawList->VtxBuffer) v.col = (v.col & ~IM_COL32_A_MASK) | (ImU32(float(v.col >> IM_COL32_A_SHIFT & 0xFF) * a) << IM_COL32_A_SHIFT);
+  }
 }
 
 // ------------------------------------------------------------------ rail
@@ -180,8 +205,7 @@ void App::ui_rail() {
       topic(icons::Id::House, "PLOTS", "prop", "Property (5)"),
   };
   std::vector<Item> mid = {
-      Item{icons::Id::Layers, "SETTINGS", [this] { return catalogue_open_; }, [this] { catalogue_open_ = !catalogue_open_; },
-           "All layer settings"},
+      panel(icons::Id::Layers, "DATA", Panel::Data, "Data: every layer we hold, by topic (F2 \xc2\xb7 DATA)"),
       panel(icons::Id::Filter, "FILTER", Panel::Filter, "Filters (F)"),
       Item{icons::Id::Find, "FIND", [this] { return panel_ == Panel::Find; },
            [this] {
@@ -195,8 +219,15 @@ void App::ui_rail() {
       panel(icons::Id::Plane, "LIVE", Panel::Live, "Live planes and ships (V)"),
       panel(icons::Id::Star, "WATCH", Panel::Watch, "Watchlist (Shift W, F10)"),
       panel(icons::Id::Bookmark, "VIEWS", Panel::Views, "Saved views and presets (B saves)"),
-      panel(icons::Id::Ruler, "MEASURE", Panel::Measure, "Measure distance (M)"),
-      Item{icons::Id::Clock, "REACH", [this] { return rx_on_; }, [this] { rx_toggle(!rx_on_); }, "Travel-time reach (G)"},
+      // website part 59: Reach and Measure are one tool; the button lights for either and reopens the last tab
+      Item{icons::Id::Ruler, "MEASURE", [this] { return panel_ == Panel::Measure || rx_on_; },
+           [this] {
+             if (rx_on_) rx_toggle(false);
+             else if (panel_ == Panel::Measure) open_panel(Panel::Measure);
+             else if (ms_last_reach_) rx_toggle(true);
+             else open_panel(Panel::Measure);
+           },
+           "Measure: distance, area, route or travel time (M \xc2\xb7 G)"},
       panel(icons::Id::Chart, "ANALYSE", Panel::Analyse, "Grid analysis and map tools"),
   };
   std::vector<Item> bottom = {
@@ -325,9 +356,11 @@ void App::ui_side() {
   dock_folded_now_ = dock_fold_ || (auto_fold && !dock_force_open_);
   // open: tall enough for the rows on the map (header, tabs and base row are 132 px), at most 42% of the window
   const float dock_max = std::clamp(sh * (sh < 860 ? 0.36f : 0.42f), 230.0f, 330.0f);
-  const float dock_h = !with_dock ? 0.0f
-                       : dock_folded_now_ ? 40.0f
-                                          : std::clamp(132.0f + dock_rows_used_ + 8.0f, std::min(190.0f, dock_max), dock_max);
+  float dock_h = !with_dock ? 0.0f
+                 : dock_folded_now_ ? 40.0f
+                                    : std::clamp(132.0f + dock_rows_used_ + 8.0f, std::min(190.0f, dock_max), dock_max);
+  // website fb102: the split between the panel and the On the map list drags (double-click resets); the size is kept
+  if (with_dock && !dock_folded_now_ && split_h_ > 0) dock_h = std::clamp(split_h_, 100.0f, std::max(100.0f, sh - search_h - 120.0f));
   if (!floating) {
     // "⋮⋮ PANEL": drag the panel off to float it, or to the other side (website part 41)
     ImGui::SetCursorScreenPos(ImVec2(x + w / 2 - 40, y));
@@ -368,6 +401,26 @@ void App::ui_side() {
   if (with_dock) {
     dl->AddLine(ImVec2(x, y + sh - dock_h), ImVec2(x + w, y + sh - dock_h), u32(kLine));
     ui_dock(x, y + sh - dock_h, w, dock_h);
+    if (!dock_folded_now_) {
+      const float hy = y + sh - dock_h - 4;
+      ImGui::SetCursorScreenPos(ImVec2(x, hy));
+      ImGui::InvisibleButton("##split", ImVec2(w, 9));
+      const bool hv = ImGui::IsItemHovered() || ImGui::IsItemActive();
+      if (hv) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+      if (ImGui::IsItemHovered() && !ImGui::IsItemActive()) ImGui::SetTooltip("Drag to resize \xc2\xb7 double-click to reset");
+      if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1)) {
+        split_h_ = std::clamp(dock_h - ImGui::GetIO().MouseDelta.y, 100.0f, std::max(100.0f, sh - search_h - 120.0f));
+      }
+      if (ImGui::IsItemDeactivated() && settings_) {
+        settings_->data()["fbSplit"] = split_h_;
+        if (opt_.screenshot.empty()) settings_->save();
+      }
+      if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        split_h_ = 0;
+        if (settings_) settings_->data()["fbSplit"] = 0;
+      }
+      dl->AddRectFilled(ImVec2(x + w / 2 - 18, hy + 3), ImVec2(x + w / 2 + 18, hy + 6), hv ? u32(kAccent) : u32(kLine), 2);
+    }
   }
   ImGui::End();
   if (floating) return;
@@ -562,6 +615,7 @@ void App::ui_main(float x, float y, float w, float h) {
       case Panel::Watch: ui_panel_watch(); break;
       case Panel::Keys: ui_panel_keys(); break;
       case Panel::History: ui_panel_history(); break;
+      case Panel::Data: ui_panel_data(); break;
       case Panel::Measure: {
         if (close_button()) {
           measuring_ = false;
@@ -571,20 +625,17 @@ void App::ui_main(float x, float y, float w, float h) {
         card_head("MEAS", kAccent, "M", "Measure", "", "");
         using measure::Mode;
         ImGui::PushFont(font_mono_);
-        const float mw = (ImGui::GetContentRegionAvail().x - 12) / 4;
-        const std::pair<Mode, const char*> modes[] = {{Mode::Path, "Path"}, {Mode::Area, "Area"}, {Mode::Circle, "Circle"}, {Mode::Route, "Along roads"}};
-        for (const auto& [mo, label] : modes) {
-          if (chip(label, measure_mode_ == mo, ImVec2(mw, 26))) {
-            measure_mode_ = mo;
-            measure_reset();
-          }
-          if (mo != Mode::Route) ImGui::SameLine(0, 4);
+        const float mw = (ImGui::GetContentRegionAvail().x - 16) / 5;
+        ms_last_reach_ = false;
+        if (ms_tabs(mw)) {
+          ImGui::PopFont();
+          break;
         }
         if (measure_mode_ == Mode::Route) {  // route by (website data-rm)
           const char* rm[] = {"Drive", "Walk", "Cycle"};
           for (int i = 0; i < 3; ++i) {
             if (i) ImGui::SameLine(0, 4);
-            if (chip(rm[i], ms_rmode_ == i, ImVec2(mw * 0.75f, 24))) ms_rmode_ = i;
+            if (chip(rm[i], ms_rmode_ == i, ImVec2(std::max(mw, 64.0f), 24))) ms_rmode_ = i;
           }
         }
         ImGui::PopFont();
@@ -670,6 +721,8 @@ void App::ui_main(float x, float y, float w, float h) {
     // the fact steps aside while a card is open (website part 45)
     if (!kept_.empty()) ui_kept();
     Card& c = cards_.back();
+    cap_cur_ = nlohmann::json::object();
+    cap_on_ = true;
     switch (c.kind) {
       case Card::Home: ui_home(); break;
       case Card::Area: ui_area(c.id); break;
@@ -677,6 +730,8 @@ void App::ui_main(float x, float y, float w, float h) {
       case Card::Spot: ui_spot(c); break;
       case Card::Near: ui_near(c); break;
     }
+    cap_on_ = false;
+    cap_last_ = std::move(cap_cur_);
   }
   ImGui::EndChild();
   ImGui::PopStyleVar();
@@ -720,7 +775,7 @@ void App::ui_dock(float x, float y, float w, float h) {
   ImGui::PopFont();
   ImGui::SameLine(0, 10);
   ImGui::PushStyleColor(ImGuiCol_Text, col(kAccent));
-  if (chip("+ Add", true, ImVec2(60, 22))) catalogue_open_ = !catalogue_open_;
+  if (chip("+ Add", true, ImVec2(60, 22))) open_panel(Panel::Data);
   ImGui::PopStyleColor();
   ImGui::PopStyleVar(2);
   // ⧉: On the map floats as its own window (website part 49); not inside that window itself
@@ -866,63 +921,6 @@ void App::ui_dock(float x, float y, float w, float h) {
 }
 
 // ------------------------------------------------------------------ catalogue
-
-void App::ui_catalogue() {
-  const float x = side_width() + 10, h = std::min(620.0f, float(cam_.h) - kStatusH - 40);
-  ImGui::SetNextWindowPos(ImVec2(x, 20), ImGuiCond_Always);
-  ImGui::SetNextWindowSize(ImVec2(420, h));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8);
-  ImGui::Begin("##catalogue", &catalogue_open_, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-  ImGui::PushFont(font_mono_);
-  ImGui::TextColored(col(kMuted), "ADD A LAYER");
-  ImGui::PopFont();
-  ImGui::SameLine(ImGui::GetContentRegionAvail().x - 10);
-  if (ImGui::SmallButton("x")) catalogue_open_ = false;
-  ImGui::SetNextItemWidth(-1);
-  if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-  ImGui::InputTextWithHint("##cq", "Search 76 layers: solar, dams, crime ...", cat_query_, sizeof cat_query_);
-  std::string q = cat_query_;
-  std::transform(q.begin(), q.end(), q.begin(), ::tolower);
-  ImGui::BeginChild("##cl");
-  for (const auto& g : layers::groups()) {
-    bool header = false;
-    for (const auto& d : layers::catalogue()) {
-      if (g.id != std::string(d.group)) continue;
-      std::string n = d.name, a = d.about;
-      std::transform(n.begin(), n.end(), n.begin(), ::tolower);
-      std::transform(a.begin(), a.end(), a.begin(), ::tolower);
-      if (!q.empty() && n.find(q) == std::string::npos && a.find(q) == std::string::npos) continue;
-      if (!header) {
-        ImGui::Spacing();
-        ImGui::PushFont(font_mono_);
-        ImGui::TextColored(col(g.colour), "%s", g.name);
-        ImGui::PopFont();
-        header = true;
-      }
-      ImGui::PushID(d.id);
-      const bool on = std::find(lstate_.on.begin(), lstate_.on.end(), d.id) != lstate_.on.end();
-      const bool have = avail_.count(d.id) != 0;
-      const ImVec2 p = ImGui::GetCursorScreenPos();
-      if (ImGui::Selectable("##l", on, 0, ImVec2(0, 36))) {
-        if (on) lstate_.remove(d.id);
-        else lstate_.add(d.id);
-        apply_layers();
-      }
-      auto* cdl = ImGui::GetWindowDrawList();
-      icons::swatch(cdl, d.swatch, ImVec2(p.x + 12, p.y + 18), 15, u32(d.colour, have ? 1.0f : 0.4f));
-      cdl->AddText(ImVec2(p.x + 28, p.y + 2), have ? u32(kInk) : u32(kMuted), d.name);
-      cdl->AddText(font_small_, 11.5f, ImVec2(p.x + 28, p.y + 19), u32(kFaint), have ? d.about : "Needs its data pack (milestone B)");
-      if (on) cdl->AddText(font_mono_, 10, ImVec2(p.x + 360, p.y + 4), u32(kAccent), "ON");
-      ImGui::PopID();
-    }
-  }
-  ImGui::EndChild();
-  if (ImGui::IsKeyPressed(ImGuiKey_Escape)) catalogue_open_ = false;
-  block_window();
-  ImGui::End();
-  ImGui::PopStyleVar(2);
-}
 
 // ------------------------------------------------------------------ map chrome
 

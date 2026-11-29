@@ -91,7 +91,7 @@ class App {
     double lon = 0, lat = 0;  // facility or spot position
     int tab = 0;
   };
-  enum class Panel { None, Find, List, Areas, Views, Watch, Keys, Measure, Filter, Layers, Live, Reach, Analyse, History };
+  enum class Panel { None, Find, List, Areas, Views, Watch, Keys, Measure, Filter, Layers, Live, Reach, Analyse, History, Data };
   struct Row {  // one row of a list or ranking
     std::string name, value, sub;
     double x = 0;     // sort key / bar
@@ -117,7 +117,6 @@ class App {
   void ui_search(float x, float y, float w, bool asof_line = true);
   void ui_main(float x, float y, float w, float h);
   void ui_dock(float x, float y, float w, float h);
-  void ui_catalogue();
   void ui_crumb();
   void ui_controls();
   void ui_status();
@@ -158,6 +157,7 @@ class App {
   void open_facility(const map_labels::FeatureRef& r);
   void open_web(const MapRenderer::WebHit& h);
   void open_spot(double lon, double lat);
+  bool open_building(double wx, double wy);  // a building under the click, while plots are off (website fb102)
   void open_panel(Panel p);
   void close_top();
   bool run_command(const std::string& line);
@@ -350,7 +350,14 @@ class App {
   std::string list_layer_;
   std::vector<Card> cards_{Card{}};
   std::string group_tab_ = "on";
-  bool catalogue_open_ = false;
+  bool catalogue_open_ = false;  // unused since v102: the catalogue is the Data panel
+  std::set<std::string> data_used_;
+  std::string data_filter_ = "all";
+  bool data_focus_ = false;
+  void data_used_load();
+  void data_used_note();
+  bool data_is_new(const std::string& id) const;
+  void ui_panel_data();
   char cat_query_[64] = {};
   std::map<std::string, nlohmann::json> areas_;
   std::map<std::string, JsonFuture> area_req_;
@@ -667,6 +674,42 @@ class App {
   void rx_click(double lon, double lat);
   void rx_draw();
   void ui_reach();
+  // website Version 102 part 60 (groups) and fb102 (selection, plot buildings, roll addresses): app_groups.cpp
+  nlohmann::json groups_ = nlohmann::json::array();
+  std::string grp_act_, grp_del_sure_;
+  bool grp_loaded_ = false;
+  bool cap_on_ = false;  // the open card's title and rows, recorded while it draws (+ Group reads last frame's)
+  nlohmann::json cap_cur_ = nlohmann::json::object(), cap_last_ = nlohmann::json::object();
+  std::vector<nlohmann::json> msel_;  // ctrl-click selection
+  bool msel_list_ = false;
+  std::map<int, JsonFuture> raddr_req_;
+  std::map<int, nlohmann::json> raddr_;
+  void grp_load();
+  void grp_save();
+  size_t grp_new(const std::string& name);
+  int grp_active();
+  size_t grp_add_items(const std::vector<nlohmann::json>& items, int g);
+  void grp_add_card(const std::string& name);
+  void group_command(const std::string& a);
+  void ui_groups();
+  void cap_title(const std::string& title, const std::string& kind);
+  void cap_row(const std::string& k, const std::string& v);
+  nlohmann::json card_json(const Card& c) const;
+  void card_restore(const nlohmann::json& j);
+  std::string card_label(const Card& c) const;
+  nlohmann::json msel_item(const Card& c) const;
+  void msel_click(const Card& before_back, size_t before_n);
+  void msel_to_group(int g);
+  void ui_msel_bar();
+  void ui_sel_draw();
+  void plot_buildings(Card& c);
+  std::string roll_addr(const std::string& sg);
+  void chrome_fade();  // after Render: scales the alpha of the panels' vertices while the map moves
+  float chrome_t_ = 0;
+  bool pick_ctrl_ = false;
+  float split_h_ = 0;  // the On the map list's height when dragged (0: automatic)  // 0 still, 1 while the map moves: the panels fade (website fb102)
+  bool ms_last_reach_ = false;  // website part 59: the Measure button reopens the last tab
+  bool ms_tabs(float w);        // Path, Area, Circle, Along roads, Travel time; true when it switched tool
   // G-chords (website term_block.js)
   double chord_until_ = 0;
   bool chord_key();  // true while a chord is pending or just ran

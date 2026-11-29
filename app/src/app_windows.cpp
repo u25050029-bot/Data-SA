@@ -381,7 +381,9 @@ void App::ui_fact() {
 // ------------------------------------------------------------------ quick map toggles (bottom right)
 
 void App::ui_quick(float bx, float by) {
+  // website fb102: icon columns, one per group (Base map, Borders, Land and water), with a group toggle at each foot
   struct T {
+    const char* key;
     const char* label;
     bool on;
     std::function<void()> flip;
@@ -400,83 +402,147 @@ void App::ui_quick(float bx, float by) {
                        apply_layers();
                      }};
   };
+  const auto flag = [this](bool& b) { return [this, &b] { b = !b; apply_layers(); save_settings(); }; };
   const auto [wards_on, wards_flip] = layer({"wards"});
   const auto [plots_on, plots_flip] = layer({"parcels"});
   const auto [water_on, water_flip] = layer({"rivers", "bodies"});
-  std::vector<T> ts = {
-      {"Terrain", lstate_.terrain, [this] { lstate_.terrain = !lstate_.terrain; apply_layers(); save_settings(); }, avail_.count("relief") != 0},
-      {"Ward borders", wards_on, wards_flip, avail_.count("wards") != 0},
-      {"Province borders", lstate_.provinces, [this] { lstate_.provinces = !lstate_.provinces; apply_layers(); save_settings(); }, true},
-      {"Plots", plots_on, plots_flip, avail_.count("parcels") != 0},
-      {"Rivers and dams", water_on, water_flip, avail_.count("rivers") != 0},
-      {"Streets", lstate_.roads, [this] { lstate_.roads = !lstate_.roads; apply_layers(); save_settings(); }, avail_.count("streets") != 0},
-      {"Buildings", lstate_.buildings, [this] { lstate_.buildings = !lstate_.buildings; apply_layers(); save_settings(); }, avail_.count("buildings") != 0},
-      {"Landmarks", lstate_.landmarks, [this] { lstate_.landmarks = !lstate_.landmarks; apply_layers(); save_settings(); }, avail_.count("pois") != 0},
-      {"Street names", lstate_.street_names, [this] { lstate_.street_names = !lstate_.street_names; apply_layers(); save_settings(); }, true},
+  std::vector<std::pair<const char*, std::vector<T>>> cols = {
+      {"BASE",
+       {{"relief", "Terrain", lstate_.terrain, flag(lstate_.terrain), avail_.count("relief") != 0},
+        {"streets", "Streets", lstate_.roads, flag(lstate_.roads), avail_.count("streets") != 0},
+        {"rlbl", "Street names", lstate_.street_names, flag(lstate_.street_names), true},
+        {"buildings", "Buildings", lstate_.buildings, flag(lstate_.buildings), avail_.count("buildings") != 0},
+        {"pois", "Landmarks", lstate_.landmarks, flag(lstate_.landmarks), avail_.count("pois") != 0}}},
+      {"BORDERS",
+       {{"prov", "Province borders", lstate_.provinces, flag(lstate_.provinces), true},
+        {"munis", "Municipal borders", lstate_.munis, flag(lstate_.munis), true},
+        {"wards", "Ward borders", wards_on, wards_flip, avail_.count("wards") != 0},
+        {"subb", "Suburb borders", lstate_.suburbs, flag(lstate_.suburbs), avail_.count("x:sub") != 0}}},
+      {"LAND",
+       {{"water", "Rivers and dams", water_on, water_flip, avail_.count("rivers") != 0},
+        {"parcels", "Plots", plots_on, plots_flip, avail_.count("parcels") != 0}}},
   };
-  // a row of chips to the left of the map buttons, as on the website; when it wraps the rows are balanced
-  // (the narrowest strip with the same number of rows, so no lone last chip: website patch_mtfit99)
-  std::vector<float> cws;
-  for (const auto& t : ts) cws.push_back(ImGui::CalcTextSize(t.label).x + 16);
-  const auto rows_for = [&](float width) {
-    int r = 1;
-    float x = 36;
-    for (const float cw : cws) {
-      if (x + cw > width - 8 && x > 36) {
-        ++r;
-        x = 36;
-      }
-      x += cw + 5;
-    }
-    return r;
-  };
-  float tw = 44;
-  for (const float cw : cws) tw += cw + 5;
-  const float maxw = std::max(240.0f, bx - free_left() - 24);
-  const int rows = rows_for(std::min(tw, maxw));
-  float w = std::min(tw, maxw);
-  if (rows > 1) {
-    float lo = 120, hi = w;
-    for (int it = 0; it < 24; ++it) {
-      const float mid = (lo + hi) / 2;
-      if (rows_for(mid) <= rows) hi = mid;
-      else lo = mid;
-    }
-    w = std::ceil(hi) + 1;
-  }
-  const float h = 10.0f + 30.0f * float(rows);
-  ImGui::SetNextWindowPos(ImVec2(bx - w - 8, by + 18 - h));
+  static const char* const gname[] = {"Base map", "Borders", "Land and water"};
+  const float s = 34, gap = 6, head = 17;
+  size_t most = 0;
+  for (const auto& c : cols) most = std::max(most, c.second.size());
+  const float w = float(cols.size()) * (s + gap) - gap, h = head + float(most + 1) * s + 2;
+  ImGui::SetNextWindowPos(ImVec2(bx - w - 10, by + s - h));
   ImGui::SetNextWindowSize(ImVec2(w, h));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 7));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6);
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel, 0.97f));
-  ImGui::PushStyleColor(ImGuiCol_Border, col(kLine));
-  ImGui::Begin("##quick", nullptr, (kFrame & ~ImGuiWindowFlags_NoDecoration) | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize);
-  ImGui::PushFont(font_mono_);
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(col(kMuted), "MAP");
-  ImGui::PopFont();
-  float x = 36;
-  ImGui::SameLine(36);
-  for (auto& t : ts) {
-    const float cw = ImGui::CalcTextSize(t.label).x + 16;
-    if (x + cw > w - 8 && x > 36) {
-      ImGui::NewLine();
-      ImGui::SetCursorPosX(36);
-      x = 36;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+  ImGui::Begin("##quick", nullptr, (kFrame & ~ImGuiWindowFlags_NoDecoration) | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBackground);
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImVec2 o = ImGui::GetWindowPos();
+  // the icons, drawn on a 24-unit box as the website's SVGs
+  const auto icon = [&](const std::string& k, ImVec2 c, ImU32 col) {
+    const float u = 16.0f / 24.0f;
+    const auto P = [&](float x, float y) { return ImVec2(c.x + (x - 12) * u, c.y + (y - 12) * u); };
+    const auto L = [&](std::initializer_list<std::pair<float, float>> pts, bool closed = false, float th = 1.4f) {
+      std::vector<ImVec2> v;
+      for (const auto& [x, y] : pts) v.push_back(P(x, y));
+      dl->AddPolyline(v.data(), int(v.size()), col, closed ? ImDrawFlags_Closed : 0, th);
+    };
+    const auto dash = [&](float x0, float y0, float x1, float y1, float on, float off) {
+      const float len = std::hypot(x1 - x0, y1 - y0);
+      for (float d = 0; d < len; d += on + off) {
+        const float e = std::min(len, d + on);
+        dl->AddLine(P(x0 + (x1 - x0) * d / len, y0 + (y1 - y0) * d / len), P(x0 + (x1 - x0) * e / len, y0 + (y1 - y0) * e / len), col, 1.4f);
+      }
+    };
+    const auto drect = [&](float x0, float y0, float x1, float y1, float on, float off) {
+      dash(x0, y0, x1, y0, on, off), dash(x1, y0, x1, y1, on, off), dash(x1, y1, x0, y1, on, off), dash(x0, y1, x0, y0, on, off);
+    };
+    if (k == "relief") L({{3, 19}, {9, 10}, {13, 15}, {16, 11}, {21, 19}}, true);
+    else if (k == "streets") {
+      L({{8, 3}, {5, 21}}), L({{16, 3}, {19, 21}});
+      L({{12, 4}, {12, 7}}), L({{12, 10}, {12, 14}}), L({{12, 17}, {12, 20}});
+    } else if (k == "rlbl") L({{5, 6}, {19, 6}}), L({{12, 6}, {12, 19}}), L({{9, 19}, {15, 19}});
+    else if (k == "buildings") {
+      L({{4, 21}, {4, 9}, {10, 5}, {10, 21}}), L({{10, 21}, {20, 21}, {20, 11}, {10, 11}});
+      for (const float x : {13.5f, 16.5f})
+        for (const float y : {14.0f, 17.0f}) dl->AddRectFilled(P(x - 0.6f, y - 0.6f), P(x + 0.6f, y + 0.6f), col);
+    } else if (k == "pois") {
+      dl->PathArcTo(P(12, 10), 6 * u, 3.4f, 6.0f + 0.03f, 18);
+      dl->PathLineTo(P(12, 21));
+      dl->PathFillConvex(0);
+      dl->PathArcTo(P(12, 10), 6 * u, 2.6f, 6.85f, 20);
+      dl->PathLineTo(P(12, 21));
+      dl->PathStroke(col, ImDrawFlags_Closed, 1.4f);
+      dl->AddCircle(P(12, 10), 2.2f * u, col, 0, 1.4f);
+    } else if (k == "prov") L({{4, 5}, {20, 5}, {20, 19}, {4, 19}}, true, 2.4f);
+    else if (k == "munis") drect(4, 5, 20, 19, 3, 2.4f);
+    else if (k == "wards") {
+      drect(4, 5, 20, 19, 2.6f, 2);
+      dash(12, 5, 12, 19, 2.6f, 2), dash(4, 12, 12, 12, 2.6f, 2);
+    } else if (k == "subb") {
+      drect(5, 6, 19, 19, 1, 2.6f);
+      L({{9.5f, 18}, {9.5f, 15}, {12, 12.8f}, {14.5f, 15}, {14.5f, 18}}, true);
+    } else if (k == "water") {
+      for (const float y : {8.0f, 16.0f}) {
+        std::vector<ImVec2> v;
+        for (int i = 0; i <= 18; ++i) {
+          const float x = 3 + 18.0f * float(i) / 18;
+          v.push_back(P(x, y + 2.0f * std::sin((x - 3) / 18 * 6.2832f)));
+        }
+        dl->AddPolyline(v.data(), int(v.size()), col, 0, 1.4f);
+      }
+    } else if (k == "parcels") {
+      L({{4, 4}, {20, 4}, {20, 20}, {4, 20}}, true), L({{4, 12}, {13, 12}}), L({{13, 4}, {13, 20}});
+    } else if (k == "grp") {
+      L({{12, 3}, {21, 8}, {12, 13}, {3, 8}}, true), L({{3, 13}, {12, 18}, {21, 13}});
+      std::vector<ImVec2> v = {P(3, 17.5f), P(12, 22.5f), P(21, 17.5f)};
+      dl->AddPolyline(v.data(), 3, (col & ~IM_COL32_A_MASK) | (ImU32(float(col >> IM_COL32_A_SHIFT & 0xFF) * 0.55f) << IM_COL32_A_SHIFT), 0, 1.4f);
     }
-    ImGui::PushID(t.label);
-    if (chip(t.label, t.on && t.ready, ImVec2(cw, 24), true)) {
-      if (t.ready) t.flip();
-      else toast(std::string(t.label) + " needs its data pack");
+  };
+  for (size_t ci = 0; ci < cols.size(); ++ci) {
+    auto& items = cols[ci].second;
+    const float cx = o.x + float(ci) * (s + gap), ch = head + float(items.size() + 1) * s, cy = o.y + h - ch;
+    dl->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + s, cy + ch), u32(kPanel, 0.97f), 6);
+    dl->AddRect(ImVec2(cx, cy), ImVec2(cx + s, cy + ch), u32(kLine), 6);
+    const char* hl = cols[ci].first;
+    const float hw = font_mono_->CalcTextSizeA(8.5f, FLT_MAX, 0, hl).x;
+    dl->PushClipRect(ImVec2(cx + 1, cy), ImVec2(cx + s - 1, cy + head), true);
+    dl->AddText(font_mono_, 8.5f, ImVec2(cx + std::max(2.0f, (s - hw) / 2), cy + 4), u32(kMuted), hl);
+    dl->PopClipRect();
+    dl->AddLine(ImVec2(cx, cy + head), ImVec2(cx + s, cy + head), u32(kLine));
+    size_t n_on = 0;
+    for (const auto& t : items) n_on += t.on && t.ready ? 1 : 0;
+    for (size_t i = 0; i <= items.size(); ++i) {
+      const bool all = i == items.size();
+      const float iy = cy + head + float(i) * s;
+      ImGui::SetCursorScreenPos(ImVec2(cx, iy));
+      ImGui::PushID(int(ci * 16 + i));
+      const bool click = ImGui::InvisibleButton("##mt", ImVec2(s, s));
+      const bool hov = ImGui::IsItemHovered();
+      ImGui::PopID();
+      if (i) dl->AddLine(ImVec2(cx + 1, iy), ImVec2(cx + s - 1, iy), u32(kLine));
+      const bool pressed = all ? n_on == items.size() : items[i].on && items[i].ready;
+      const bool mixed = all && n_on > 0 && n_on < items.size();
+      const ImVec2 a(cx + 1, iy + 1), b(cx + s - 1, iy + s - (all ? 1.0f : 0.0f));
+      if (all && pressed) dl->AddRectFilled(a, b, u32(kAccent), 0, 0);
+      else if (all && mixed) dl->AddRectFilled(a, b, u32(kAccent, 0.35f));
+      else if (pressed) dl->AddRectFilled(a, b, u32(kAccent, 0.16f));
+      else if (hov) dl->AddRectFilled(a, b, u32(kHover));
+      const ImU32 ic = all ? (pressed ? u32(kAccentInk) : u32(kInk)) : pressed ? u32(kAccent) : hov ? u32(kInk) : !items[i].ready ? u32(kFaint) : u32(kMuted);
+      icon(all ? "grp" : items[i].key, ImVec2(cx + s / 2, iy + s / 2), ic);
+      if (hov) ImGui::SetTooltip("%s", all ? (std::string(gname[ci]) + ": all on or off").c_str() : items[i].label);
+      if (!click) continue;
+      if (!all) {
+        if (items[i].ready) items[i].flip();
+        else toast(std::string(items[i].label) + " needs its data pack");
+        continue;
+      }
+      // the group toggle: all on, or all off when every one is on
+      const bool want = n_on != items.size();
+      for (auto& t : items)
+        if (t.ready && t.on != want) t.flip();
     }
-    ImGui::PopID();
-    ImGui::SameLine(0, 5);
-    x += cw + 5;
   }
   block_window();
   ImGui::End();
-  ImGui::PopStyleColor(2);
+  ImGui::PopStyleColor();
   ImGui::PopStyleVar(2);
 }
 
@@ -553,10 +619,17 @@ void App::ui_layer_extras(const layers::Def& d, float rw) {
 // Bottom left of the map: the colours of every layer that has a key. It folds to one line per layer
 // once three or more are on; the header folds and unfolds it and the choice is kept.
 void App::ui_map_key() {
+  struct Item {
+    ImU32 c;
+    std::string label;
+    int kind = 0;  // 0 a box, 1 a line, 2 a dotted line, 3 hill shading
+    float w = 0;
+  };
   struct Block {
     std::string title;
-    std::vector<std::pair<ImU32, std::string>> items;
+    std::vector<Item> items;
     std::string note;
+    bool fbk = false;  // website fb102: borders, plots and map colours, not a layer of its own
   };
   std::vector<Block> bl;
   for (const auto& id : lstate_.on) {
@@ -566,13 +639,48 @@ void App::ui_map_key() {
     const auto* d = layers::find(id);
     const char* wt = web_legend_title(id);
     Block b{*wt ? std::string(wt) : d ? std::string(d->name) : id, {}, web_legend_note(id)};
-    for (const auto& it : lg) b.items.emplace_back(it.c, it.label);
+    for (const auto& it : lg) b.items.push_back({it.c, it.label});
     bl.push_back(b);
+  }
+  const size_t n_layers = bl.size();
+  // website fb102: a section for every colour on screen: the borders, the plots and the base map's colours
+  {
+    const double z = cam_.zoom;
+    Block b{"Borders", {}, "", true};
+    if (lstate_.provinces) b.items.push_back({u32(style::prov_border()), "Province", 1, 3});
+    if (lstate_.munis) b.items.push_back({u32(style::muni_border()), "Municipality", 1, 2.5f});
+    if (lstate_.shows("wards")) b.items.push_back({u32("#3d5868"), "Ward", 1, 1.5f});
+    if (lstate_.suburbs) b.items.push_back({u32("#c9d6de", 0.7f), "Suburb", 2, 1.5f});
+    if (!b.items.empty() && z >= 5) bl.push_back(b);
+    if (lstate_.shows("parcels") && z >= 12.5) {
+      Block pb{"Property plots", {}, "Market value on the municipal valuation roll; outline only where no roll matched.", true};
+      static const std::pair<double, const char*> V[] = {{0, "under R100k"},  {100000, "R100k"}, {250000, "R250k"}, {500000, "R500k"},
+                                                         {1000000, "R1m"},  {2000000, "R2m"},   {4000000, "R4m+"}};
+      for (const auto& [v, l] : V) pb.items.push_back({u32(style::value_band(v)), l});
+      bl.push_back(pb);
+    }
+    if (z >= 10.5) {
+      Block mb{"Map colours", {}, "", true};
+      static const std::pair<const char*, const char*> LU[] = {{"res", "Homes"},  {"com", "Shops and offices"}, {"ind", "Industry"},
+                                                               {"park", "Parks and sport"}, {"nat", "Natural land"}, {"wood", "Woodland"},
+                                                               {"edu", "Schools and campuses"}, {"hosp", "Hospitals"}, {"cem", "Cemeteries"},
+                                                               {"air", "Airports"}, {"wet", "Wetlands"}, {"beach", "Beaches"}};
+      for (const auto& [k, l] : LU) mb.items.push_back({u32(style::land_use(k, false)), l});
+      mb.items.push_back({u32(style::background()), "Water"});
+      if (lstate_.buildings && z >= 12) mb.items.push_back({u32("#22303b"), "Buildings"});
+      if (lstate_.roads) {
+        mb.items.push_back({u32(style::road(0, false)), "Motorway", 1, 3});
+        mb.items.push_back({u32(style::road(2, false)), "Main road", 1, 2.5f});
+        mb.items.push_back({u32(style::road(5, false)), "Street", 1, 1.5f});
+      }
+      if (lstate_.terrain) mb.items.push_back({0, "Hill shading (terrain)", 3});
+      bl.push_back(mb);
+    }
   }
   map_key_on_ = !bl.empty();
   if (bl.empty()) return;
   const json pref = settings_->data().value("u37leg", json());
-  const bool folded = pref.is_boolean() ? pref.get<bool>() : bl.size() >= 3;
+  const bool folded = pref.is_boolean() ? pref.get<bool>() : n_layers >= 3;
   const float w = 322, x = free_left() + 12 + (col_key_.empty() || col_map_.empty() ? 0.0f : 262.0f);
   // height: measure the rows first
   float h = 30;
@@ -581,8 +689,8 @@ void App::ui_map_key() {
     if (folded) continue;
     float lx = 0;
     h += 18;
-    for (const auto& [c, l] : b.items) {
-      const float iw = font_small_->CalcTextSizeA(11.5f, FLT_MAX, 0, l.c_str()).x + 22;
+    for (const auto& it : b.items) {
+      const float iw = font_small_->CalcTextSizeA(11.5f, FLT_MAX, 0, it.label.c_str()).x + 22;
       if (lx > 0 && lx + iw > w - 20) {
         h += 18;
         lx = 0;
@@ -611,7 +719,7 @@ void App::ui_map_key() {
     settings_->data()["u37leg"] = !folded;
     if (opt_.screenshot.empty()) settings_->save();
   }
-  const std::string head = "KEY \xc2\xb7 " + std::to_string(bl.size()) + (bl.size() == 1 ? " LAYER" : " LAYERS");
+  const std::string head = n_layers ? "KEY \xc2\xb7 " + std::to_string(n_layers) + (n_layers == 1 ? " LAYER" : " LAYERS") : std::string("KEY");
   dl->AddText(font_mono_, 10.5f, ImVec2(p.x, p.y + 3), u32(kMuted), head.c_str());
   const char* fl = folded ? "SHOW COLOURS" : "FOLD";
   const float fw = font_mono_->CalcTextSizeA(10.5f, FLT_MAX, 0, fl).x;
@@ -634,13 +742,24 @@ void App::ui_map_key() {
       continue;
     }
     float lx = 0;
-    for (const auto& [c, l] : b.items) {
+    for (const auto& it : b.items) {
+      const auto& l = it.label;
+      const ImU32 c = it.c;
       const float iw = font_small_->CalcTextSizeA(11.5f, FLT_MAX, 0, l.c_str()).x + 22;
       if (lx > 0 && lx + iw < cw) ImGui::SameLine(0, 6);
       else lx = 0;
       lx += iw + 6;
       const ImVec2 q = ImGui::GetCursorScreenPos();
-      dl->AddRectFilled(ImVec2(q.x, q.y + 4), ImVec2(q.x + 10, q.y + 13), c, 2);
+      if (it.kind == 1) dl->AddLine(ImVec2(q.x, q.y + 9), ImVec2(q.x + 11, q.y + 9), c, it.w);
+      else if (it.kind == 2)
+        for (float d = 0; d < 11; d += 3) dl->AddLine(ImVec2(q.x + d, q.y + 9), ImVec2(q.x + d + 1.2f, q.y + 9), c, it.w);
+      else if (it.kind == 3)
+        dl->AddRectFilledMultiColor(ImVec2(q.x, q.y + 4), ImVec2(q.x + 10, q.y + 13), IM_COL32(255, 255, 255, 140), IM_COL32(128, 128, 128, 70),
+                                    IM_COL32(0, 0, 0, 140), IM_COL32(128, 128, 128, 70));
+      else {
+        dl->AddRectFilled(ImVec2(q.x, q.y + 4), ImVec2(q.x + 10, q.y + 13), c, 2);
+        if (b.fbk) dl->AddRect(ImVec2(q.x, q.y + 4), ImVec2(q.x + 10, q.y + 13), u32(kLine), 2);
+      }
       dl->AddText(font_small_, 11.5f, ImVec2(q.x + 14, q.y + 1), u32(kMuted), l.c_str());
       ImGui::Dummy(ImVec2(iw, 16));
     }
@@ -1382,7 +1501,10 @@ bool App::layout_command(const std::string& code, const std::string& arg_in) {
   }
   if (code == "PICK") {
     double lon = 0, lat = 0;
-    if (std::sscanf(arg_in.c_str(), "%lf,%lf", &lon, &lat) == 2 || std::sscanf(arg_in.c_str(), "%lf %lf", &lon, &lat) == 2) pick_at_ = {lon, lat};
+    std::string ar = arg_in;
+    pick_ctrl_ = ar.rfind("ctrl ", 0) == 0;
+    if (pick_ctrl_) ar = ar.substr(5);
+    if (std::sscanf(ar.c_str(), "%lf,%lf", &lon, &lat) == 2 || std::sscanf(ar.c_str(), "%lf %lf", &lon, &lat) == 2) pick_at_ = {lon, lat};
     else toast("PICK lon,lat");
     return true;
   }

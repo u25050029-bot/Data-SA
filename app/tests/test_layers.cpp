@@ -247,3 +247,21 @@ TEST_CASE("settings of the wrong type fall back to their defaults") {
   CHECK(d.contains("layer_opts"));
   CHECK(d.value("quick", true));
 }
+
+TEST_CASE("website v102: suburb and municipal border toggles") {
+  using namespace gsa::layers;
+  State s;
+  CHECK(map_style(s).muni_borders);
+  s.munis = false;
+  CHECK_FALSE(map_style(s).muni_borders);
+  const std::map<std::string, std::vector<std::string>> pl = {{"web-prop", {"x_sub", "x_val"}}, {"web-grid", {"x_gh2"}}};
+  CHECK(packs_needed(s, pl).count("web-prop") == 0);
+  s.suburbs = true;
+  CHECK(packs_needed(s, pl).count("web-prop") == 1);
+  const auto m = map_style(s);
+  REQUIRE_FALSE(m.extra.empty());
+  CHECK(m.extra.back().mode == Extra::Border);
+  CHECK(m.extra.back().layer == "x_sub");
+  CHECK(gsa::commands::find("DATA") != nullptr);
+  CHECK(gsa::commands::find("GROUP") != nullptr);
+}

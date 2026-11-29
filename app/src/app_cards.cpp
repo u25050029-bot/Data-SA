@@ -130,6 +130,7 @@ bool App::close_button() {
 
 void App::card_head(const char* tag, const char* tag_colour, const char* kind, const std::string& title, const std::string& sub,
                     const std::string& data_line) {
+  cap_title(title, kind);
   if (in_kept_) {  // the kept header already names it; keep the sub line for context
     if (!sub.empty()) {
       ImGui::PushTextWrapPos(0);
@@ -214,12 +215,17 @@ void App::fn_strip(const std::vector<std::string>& codes) {
       ImGui::EndPopup();
     }
   }
+  // website part 60: "+ Group" on every card's function strip
+  ImGui::SameLine(0, 4);
+  if (chip("+ Group", false, ImVec2(ImGui::CalcTextSize("+ Group").x + 14, 0))) grp_add_card("");
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add this place to your group (GROUP ADD) \xc2\xb7 compare groups under Find \xe2\x80\xba Groups");
   ImGui::PopStyleVar(2);
   ImGui::PopFont();
   ImGui::Spacing();
 }
 
 void App::kv_row(const char* k, const std::string& v) {
+  cap_row(k, v);
   const float w = ImGui::GetContentRegionAvail().x;
   const ImVec2 p = ImGui::GetCursorScreenPos();
   auto* dl = ImGui::GetWindowDrawList();
@@ -247,6 +253,7 @@ void App::kv_wrap(const char* k, const std::string& v, bool part) {
     ImGui::Dummy(ImVec2(w, 18));
     return;
   }
+  if (!part) cap_row(k, v);
   ImGui::PushFont(font_small_);
   ImGui::PushStyleColor(ImGuiCol_Text, col(part ? kFaint : kMuted));
   ImGui::TextUnformatted(k);
@@ -654,9 +661,82 @@ void App::ui_facility(Card& c) {
       };
       std::string sub = s("town");
       if (!s("muni").empty()) sub += (sub.empty() ? "" : " \xc2\xb7 ") + s("muni");
-      card_head("PLOTS", g ? g->colour : kAccent, "PLOT", s("label").empty() ? "Plot" : s("label"), sub,
-                "Cadastre: Surveyor-General; values: municipal valuation rolls");
+      std::string title = s("label").empty() ? "Plot" : s("label");
+      // website fb102: the roll street address is the title; the erf moves under it
+      if (const std::string ra = roll_addr(s("sg21")); !ra.empty()) {
+        std::string t = ra;
+        bool start = true;
+        for (auto& ch : t) {
+          const bool alpha = std::isalpha(static_cast<unsigned char>(ch)) != 0;
+          ch = char(start && alpha ? std::toupper(static_cast<unsigned char>(ch)) : std::tolower(static_cast<unsigned char>(ch)));
+          start = !alpha && !std::isdigit(static_cast<unsigned char>(ch)) && ch != '\'';
+        }
+        std::string erf = s("label");
+        if (!s("town").empty()) erf += (erf.empty() ? "" : ", ") + s("town");
+        sub = erf + (erf.empty() ? "" : " \xc2\xb7 ") + "address from the municipal valuation roll";
+        title = t;
+        c.props["_addr"] = t;
+      }
+      card_head("PLOTS", g ? g->colour : kAccent, "PLOT", title, sub, "Cadastre: Surveyor-General; values: municipal valuation rolls");
       fn_strip({"NEAR", "KEEP", "CHK", "REPORT", "GO", "MEAS", "REACH", "COPY", "PNG"});
+      // website fb102: every building on the plot, listed and outlined on the map
+      plot_buildings(c);
+      if (c.props.contains("_blds") && !c.props["_blds"].empty()) {
+        static const char* const BK[] = {"House", "Flats", "Workplace", "Building"};
+        const auto& B = c.props["_blds"];
+        double tot = 0, tall = 0;
+        std::vector<size_t> ord;
+        for (size_t i = 0; i < B.size(); ++i) {
+          tot += B[i].value("m2", 0.0);
+          tall = std::max(tall, B[i].value("h", 0.0));
+          ord.push_back(i);
+        }
+        std::sort(ord.begin(), ord.end(), [&](size_t x, size_t y) { return B[x].value("m2", 0.0) > B[y].value("m2", 0.0); });
+        const double area = p.contains("area") && p["area"].is_number() ? p["area"].get<double>() : 0;
+        std::string kick = "ON THIS PLOT: " + std::to_string(B.size()) + " BUILDING" + (B.size() > 1 ? "S" : "") + " \xc2\xb7 " +
+                           find::fmt_num(std::round(tot)) + " M\xc2\xb2 FOOTPRINT" +
+                           (area > 0 ? " (" + std::to_string(int(std::lround(tot / area * 100))) + "% OF THE PLOT)" : "") +
+                           " \xc2\xb7 TALLEST ABOUT " + std::to_string(std::max(1, int(std::lround(tall)))) + " M";
+        ImGui::PushFont(font_mono_);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col(kMuted), "%s", kick.c_str());
+        ImGui::PopTextWrapPos();
+        float lx = 0;
+        const float W = ImGui::GetContentRegionAvail().x;
+        int open_b = -1;
+        for (size_t j = 0; j < ord.size() && j < 10; ++j) {
+          const auto& b = B[ord[j]];
+          const std::string l = std::string(BK[std::clamp(b.value("k", 3), 0, 3)]) + " \xc2\xb7 " + find::fmt_num(std::round(b.value("m2", 0.0))) +
+                                " m\xc2\xb2 \xc2\xb7 about " + std::to_string(std::max(1, int(std::lround(b.value("h", 0.0))))) + " m";
+          const float cw = ImGui::CalcTextSize(l.c_str()).x + 14;
+          if (lx > 0 && lx + cw < W) ImGui::SameLine(0, 4);
+          else lx = 0;
+          lx += cw + 4;
+          ImGui::PushID(int(j));
+          if (chip(l.c_str(), false, ImVec2(cw, 22))) open_b = int(ord[j]);
+          ImGui::PopID();
+        }
+        if (B.size() > 10) {
+          ImGui::SameLine(0, 6);
+          ImGui::TextColored(col(kFaint), "and %zu more", B.size() - 10);
+        }
+        ImGui::PopFont();
+        ImGui::Spacing();
+        if (open_b >= 0) {
+          const auto& b = B[size_t(open_b)];
+          Card bc;
+          bc.kind = Card::Facility;
+          double cx = 0, cy = 0;
+          for (const auto& q : b["r"]) cx += q[0].get<double>(), cy += q[1].get<double>();
+          cx /= double(b["r"].size()), cy /= double(b["r"].size());
+          bc.lon = geo::lon_of(cx);
+          bc.lat = geo::lat_of(cy);
+          bc.props = {{"layer", "building"}, {"_ring", b["r"]}, {"h", b["h"]}, {"m2", b["m2"]}, {"k", b["k"]}, {"_plot", card_json(c)}};
+          bc.id = "bld:" + std::to_string(bc.lon) + "," + std::to_string(bc.lat);
+          cards_.push_back(bc);
+          return;
+        }
+      }
       const std::pair<const char*, std::string> rows[] = {
           {"Market value", rand("value")},  {"Roll", s("roll")},          {"Category", s("cat")},
           {"Use", s("use")},                {"Last sale", rand("sale")},  {"Sale date", s("sale_date")},
@@ -667,6 +747,35 @@ void App::ui_facility(Card& c) {
       for (const auto& [k, v] : rows)
         if (!v.empty()) kv_row(k, v);
       if (!p.contains("value")) kv_row("Market value", "no roll matched");
+      return;
+    }
+    if (lid == "building") {  // website fb102: one building, a click from its plot
+      static const char* const BK[] = {"House", "Flats", "Workplace", "Building"};
+      const auto* g = layers::group("prop");
+      const double m2 = p.value("m2", 0.0), h = p.value("h", 0.0);
+      const std::string kind = BK[std::clamp(p.value("k", 3), 0, 3)];
+      card_head("PLOTS", g ? g->colour : kAccent, "BUILDING", kind,
+                find::fmt_num(std::round(m2)) + " m\xc2\xb2 footprint \xc2\xb7 about " + std::to_string(std::max(1, int(std::lround(h)))) + " m tall",
+                "Buildings: OpenStreetMap, Google Open Buildings, Microsoft footprints (merged by VIDA)");
+      if (p.contains("_plot")) {
+        ImGui::PushFont(font_mono_);
+        if (chip("Back to the plot", false, ImVec2(130, 22))) {
+          const json pl = p["_plot"];
+          cards_.pop_back();
+          card_restore(pl);
+          ImGui::PopFont();
+          return;
+        }
+        ImGui::PopFont();
+      }
+      fn_strip({"NEAR", "KEEP", "CHK", "MEAS", "COPY", "PNG"});
+      kv_row("Kind", kind);
+      kv_row("Footprint", find::fmt_num(std::round(m2)) + " m\xc2\xb2");
+      kv_row("Height", "about " + std::to_string(std::max(1, int(std::lround(h)))) + " m");
+      kv_row("Floors", "about " + std::to_string(std::max(1, int(std::lround(h / 3.0)))));
+      char ll[64];
+      std::snprintf(ll, sizeof ll, "%.5f, %.5f", c.lat, c.lon);
+      kv_row("Position", ll);
       return;
     }
     const layers::Def* d = nullptr;
@@ -1054,9 +1163,11 @@ void App::ui_panel_find() {
     layout_command("FLOAT", "find");
     return;
   }
-  static const char* const heads[3][2] = {{"FIND \xc2\xb7 KEY N", "Find places where ..."},
+  static const char* const heads[4][2] = {{"FIND \xc2\xb7 KEY N", "Find places where ..."},
                                           {"RANK \xc2\xb7 SHIFT N", "Rank what is in view"},
-                                          {"COMPARE \xc2\xb7 TYPE CMP", "Compare side by side"}};
+                                          {"COMPARE \xc2\xb7 TYPE CMP", "Compare side by side"},
+                                          {"GROUPS \xc2\xb7 TYPE GROUP", "Your groups"}};
+  find_tab_ = std::clamp(find_tab_, 0, 3);
   if (!in_kept_) {
     ImGui::PushFont(font_mono_);
     ImGui::TextColored(col(kMuted), "%s", heads[find_tab_][0]);
@@ -1068,19 +1179,24 @@ void App::ui_panel_find() {
   }
   ImGui::PushFont(font_mono_);
   {
-    const float tw = (ImGui::GetContentRegionAvail().x - 8) / 3;
+    const float tw = (ImGui::GetContentRegionAvail().x - 12) / 4;
     const size_t nc = cmp_.size() + cmp_wards_.size();
     const std::string cl = "Compare" + (nc == 0 ? std::string() : " " + std::to_string(nc));
-    const char* labels[3] = {"Find where\xe2\x80\xa6", "Rank", cl.c_str()};
-    for (int i = 0; i < 3; ++i) {
+    const char* labels[4] = {"Find where\xe2\x80\xa6", "Rank", cl.c_str(), "Groups"};
+    for (int i = 0; i < 4; ++i) {
       if (i) ImGui::SameLine(0, 4);
       if (chip(labels[i], find_tab_ == i, ImVec2(tw, 26))) find_tab_ = i;
+      if (i == 3 && ImGui::IsItemHovered()) ImGui::SetTooltip("Your own groups of places, compared (GROUP)");
     }
   }
   ImGui::PopFont();
   ImGui::Spacing();
   if (find_tab_ == 2) {
     ui_compare();
+    return;
+  }
+  if (find_tab_ == 3) {
+    ui_groups();
     return;
   }
   auto copy_csv = [&](const std::vector<Row>& rows) {

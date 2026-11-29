@@ -82,7 +82,18 @@ class MapRenderer {
     const mvt::Feature* feature = nullptr;
     std::string layer;
     double wx = 0, wy = 0;  // world position of the feature (point) or of the click
+    uint32_t tz = 0, tx = 0, ty = 0;  // the tile it came from
   };
+  // A polygon hit's outer ring in world units (website fb102: the plot of a house, and its outline).
+  std::vector<std::pair<double, double>> web_ring(const WebHit& h) const;
+  // The buildings whose centre lies in a world-unit ring, from the buildings pack tiles loaded now.
+  struct Bld {
+    std::vector<std::pair<double, double>> ring;
+    double h = 0, m2 = 0;
+    int k = 3;  // 0 house, 1 flats, 2 workplace, 3 other
+  };
+  std::vector<Bld> buildings_in(const std::vector<std::pair<double, double>>& ring) const;
+  std::optional<Bld> building_at(double wx, double wy) const;
   std::optional<WebHit> pick_web(double sx, double sy, const geo::Camera& cam) const;
   // Point features of one layer in the tiles drawn last frame, with their world position. A spot can
   // come twice (a parent tile stands in next to a loaded child), so callers dedupe.
