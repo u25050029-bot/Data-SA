@@ -10,3 +10,4 @@ __pycache__/
 /GridOfSA-internal/
 shot-*.png
 tools/webcards/node_modules
+devdata/cache/
