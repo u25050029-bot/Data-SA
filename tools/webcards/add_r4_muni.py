@@ -5,7 +5,7 @@ to the app's municipality cards.
     python3 add_r4_muni.py WEB_DATA CARDS_M.json
 
 WEB_DATA is the website's data/ folder (x/r4mun.json from grid-of-sa/round4/map/). CARDS_M.json (cards-m.json from
-build_cards.py) is changed in place: the blocks go before the card's news and actions, as on the website.
+build_cards.py) is changed in place: the blocks go after "More details", before the news and actions, as on the website.
 Running it twice replaces the earlier rows. Officials' names and contacts are not in r4mun.json.
 """
 import json, os, sys
@@ -27,7 +27,7 @@ def main():
         add = web_r4.muni_blocks(mun[code])
         for b in add:
             b["r4"] = 1
-        at = next((i for i, b in enumerate(blocks) if b.get("t") in ("details", "acts")), len(blocks))
+        at = next((i for i, b in enumerate(blocks) if b.get("t") in ("news", "acts")), len(blocks))
         blocks[at:at] = add
         n += 1
     json.dump(cards, open(path, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
