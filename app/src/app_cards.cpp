@@ -703,7 +703,7 @@ void App::ui_facility(Card& c) {
       }
     }
     // the website's own cards keep their style numbers and filters out of sight
-    static const std::set<std::string> skip = {"name", "detail", "layer", "rows", "src", "url", "label", "rgb", "a", "lrgb", "la", "w",
+    static const std::set<std::string> skip = {"name", "detail", "layer", "rows", "src", "url", "label", "maxz", "rgb", "a", "lrgb", "la", "w",
                                                "r", "dash", "minz", "lminz", "labelz", "grp", "y0", "y1", "pass", "learners", "date", "mw", "pop"};
     if (!p.contains("rows"))
       for (const auto& [k, v] : p.items()) {

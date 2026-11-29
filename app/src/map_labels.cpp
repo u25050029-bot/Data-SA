@@ -244,6 +244,7 @@ void web(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const F
     else if (e.layer == "x_schools") base_minz = 12;
     else if (e.layer == "x_wiki") base_minz = 11;
     else if (e.layer == "x_hubs" || e.layer == "x_fcor" || e.layer == "x_pipe") base_minz = 10;
+    else if (e.layer == "x_courts") base_minz = 9;
     if (base_minz < 0 || zoom < base_minz - 0.7) continue;
     const auto* l = t.tile->layer(e.layer);
     if (!l) continue;

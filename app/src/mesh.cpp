@@ -67,6 +67,11 @@ bool web_pass(const layers::Extra& e, const mvt::Feature& f) {
   }
   if (!e.option) return true;
   switch (e.option->kind) {
+    case layers::LayerOption::Colour: {
+      // a feature that lists its modes (grp "heat,vuln") shows only in those (website Tshwane risk cells)
+      const std::string g = f.str("grp");
+      return g.empty() || ("," + g + ",").find("," + e.opt + ",") != std::string::npos;
+    }
     case layers::LayerOption::Filter:
       return e.opt == "all" || f.num("f_" + e.opt).value_or(0) > 0;
     case layers::LayerOption::Set: {
@@ -94,7 +99,8 @@ style::Rgba rgb_of(uint32_t v, double a) {
 void web_feature(const layers::Extra& e, const mvt::Feature& f, int z, Mesh& out) {
   if (!web_pass(e, f)) return;
   const uint32_t rgb = web_rgb(e, f);
-  const float minz = float(f.num("minz").value_or(0));
+  // `maxz` (the website hides a layer part from that zoom): stored as a negative minz, see map.vert
+  const float minz = f.num("maxz") ? -float(*f.num("maxz")) : float(f.num("minz").value_or(0));
   const double la = f.num("la").value_or(220);
   const uint32_t lrgb = f.num("lrgb") ? uint32_t(*f.num("lrgb")) : rgb;
   const float w = float(f.num("w").value_or(1.0));
@@ -104,10 +110,10 @@ void web_feature(const layers::Extra& e, const mvt::Feature& f, int z, Mesh& out
       if (a > 0) {
         const size_t before = out.fill.size();
         add_polygon(f, rgb_of(rgb, a).packed(), out.fill);
-        if (minz > 0)
+        if (minz != 0)
           for (size_t i = before; i < out.fill.size(); ++i) out.fill[i].minz = minz;
       }
-      const float lminz = std::max(minz, float(f.num("lminz").value_or(0)));
+      const float lminz = minz < 0 ? minz : std::max(minz, float(f.num("lminz").value_or(0)));
       for (const auto& ring : f.parts) add_line(ring, std::max(0.35f, w * 0.5f), rgb_of(lrgb, la).packed(), lminz, false, out.lines);
       break;
     }

@@ -143,6 +143,42 @@ std::vector<LegendItem> web_legend(const std::string& id, const std::string& opt
             {rgb(160, 80, 220), "Pipeline depot"}};
   if (id == "x:trule")
     return {{rgb(235, 50, 50), "No trucks"}, {rgb(245, 150, 40), "Trucks limited"}, {rgb(60, 190, 90), "Truck route"}, {rgb(250, 210, 60), "Height, weight or length limit"}};
+  // round 4 (r4Legend)
+  {
+    static const ImU32 r5[5] = {rgb(255, 245, 200), rgb(253, 200, 110), rgb(245, 140, 60), rgb(220, 70, 45), rgb(150, 25, 50)};
+    if (id == "x:ctcap")
+      return {{rgb(215, 50, 45), "No firm capacity listed"}, {rgb(240, 150, 45), "Firm under 30 MVA"}, {rgb(235, 210, 70), "Firm 30\xe2\x80\x93" "49 MVA"},
+              {rgb(70, 180, 100), "Firm 50 MVA or more"}, {rgb(120, 40, 160), "Transmission substation zone (dashed)"}};
+    if (id == "x:nogo")
+      return {{rgb(150, 90, 240), "SKA radio telescope receptor"}, {rgb(40, 160, 230), "Weather radar"}, {rgb(230, 90, 40), "Sentech high-power broadcast mast"},
+              {rgb(170, 150, 140), "Other telecom facility (from z9)"}, {rgb(60, 70, 90), "Major airport"}, {rgb(110, 120, 140), "Airfield"},
+              {rgb(150, 90, 240, 0.4f), "Radio astronomy advantage area"}, {rgb(120, 190, 70), "Protected agricultural area"}};
+    if (id == "x:herit")
+      return {{rgb(200, 40, 60), "Grade I (national)"}, {rgb(235, 120, 40), "Grade II (provincial)"}, {rgb(230, 180, 50), "Grade IIIa (local, high)"},
+              {rgb(160, 170, 80), "Grade IIIb (local)"}, {rgb(120, 160, 140), "Grade IIIc (local, low)"}, {rgb(150, 150, 160), "Ungraded"}};
+    if (id == "x:geol") return {{rgb(90, 40, 40), "Dolerite dykes (from z6)"}, {rgb(30, 30, 30), "Faults and folds"}};
+    if (id == "x:minr")
+      return {{rgb(230, 190, 40), "Gold"}, {rgb(170, 180, 200), "Platinum group"}, {rgb(70, 70, 70), "Coal"}, {rgb(180, 90, 60), "Iron, manganese, chrome"},
+              {rgb(60, 150, 170), "Base metals"}, {rgb(120, 200, 240), "Diamonds"}, {rgb(120, 200, 60), "Uranium"}, {rgb(160, 130, 190), "Industrial and other"},
+              {rgb(235, 190, 40, 0.5f), "Gold mine lease area"}, {rgb(200, 160, 60, 0.4f), "Mineral field"}};
+    if (id == "x:ctdev")
+      return {{rgb(245, 200, 70), "Building plan under 500 m\xc2\xb2"}, {rgb(240, 140, 40), "Building plan over 500 m\xc2\xb2"},
+              {rgb(220, 40, 40), "Building plan over 10,000 m\xc2\xb2"}, {rgb(200, 90, 220), "Land-use application"},
+              {rgb(90, 140, 240), "New development area (City plan)"}, {rgb(230, 60, 60), "Koeberg emergency zones"}};
+    if (id == "x:mfin")
+      return {{rgb(40, 160, 90), "Clean audit (no findings)"}, {rgb(150, 200, 90), "Unqualified, with findings"}, {rgb(240, 170, 50), "Qualified"},
+              {rgb(215, 50, 45), "Adverse or disclaimer"}, {rgb(120, 60, 150), "Not submitted (outstanding)"}};
+    if (id == "x:imd") return {{r5[0], "Least deprived"}, {r5[1], ""}, {r5[2], ""}, {r5[3], ""}, {r5[4], "Most deprived"}};
+    if (id == "x:courts") return {{rgb(150, 40, 60), "High Court"}, {rgb(90, 60, 150), "Magistrate's court"}, {rgb(160, 140, 190), "Periodical court"}};
+    if (id == "x:gbrisk") return {{r5[0], "Low"}, {r5[1], ""}, {r5[2], ""}, {r5[3], ""}, {r5[4], "High"}};
+    if (id == "x:gbpop")
+      return {{rgb(90, 140, 220), "Shrinking"}, {r5[0], "Little growth"}, {r5[2], "Grows by about 75%"}, {r5[4], "Grows by 150% or more"}};
+    if (id == "x:econ") return {{r5[0], "1"}, {r5[1], ""}, {r5[2], ""}, {r5[3], ""}, {r5[4], "300+"}};
+    if (id == "x:biz") return {{r5[0], "1 place"}, {r5[1], ""}, {r5[2], ""}, {r5[3], ""}, {r5[4], "500+"}};
+    if (id == "x:avian")
+      return {{rgb(230, 140, 40), "Raptor nests, larks, cranes, bird areas"}, {rgb(200, 60, 60), "Cape vulture colonies, roosts, feeding sites"},
+              {rgb(110, 80, 60), "Bat roosts"}};
+  }
   if (id == "x:tl")
     return {{rgb(170, 120, 90), "coal"}, {rgb(240, 160, 60), "gas"}, {rgb(60, 140, 230), "hydro"}, {rgb(210, 80, 80), "oil"},
             {rgb(250, 210, 60), "solar"}, {rgb(80, 200, 190), "wind"}, {rgb(230, 200, 120), "borders of the time"}, {rgb(230, 120, 60), "TBVC states"}};
@@ -159,6 +195,19 @@ const char* web_legend_title(const std::string& id) {
   if (id == "x:flood") return "Flood-prone land (modelled, indicative)";
   if (id == "x:dolo") return "Dolomite (sinkhole risk)";
   if (id == "x:quakes") return "Earthquakes and mine tremors";
+  if (id == "x:ctcap") return "Cape Town substation capacity (City data, 2024)";
+  if (id == "x:herit") return "Heritage sites (grade I and II nationally, all grades from z8)";
+  if (id == "x:geol") return "Geology, 1:1 million (one colour per rock unit)";
+  if (id == "x:minr") return "Mineral deposits and fields";
+  if (id == "x:ctdev") return "Cape Town building and land-use applications";
+  if (id == "x:mfin") return "Latest audit outcome (Auditor-General via Treasury)";
+  if (id == "x:imd") return "Deprivation index 2022 (SAIMD, by municipality)";
+  if (id == "x:courts") return "Courts (Department of Justice, April 2024)";
+  if (id == "x:gbrisk") return "Tshwane climate risk, Green Book (CSIR pilot, City of Tshwane only)";
+  if (id == "x:gbpop") return "Tshwane population change 2018 to 2050 (Green Book projection)";
+  if (id == "x:econ") return "Formal and informal jobs per km\xc2\xb2, 2021 (CSIR mesozones)";
+  if (id == "x:biz") return "Businesses and places (Overture, 2 km cells; chain outlets from z10)";
+  if (id == "x:avian") return "Wind farm sensitivity: birds and bats (DFFE screening)";
   return "";
 }
 

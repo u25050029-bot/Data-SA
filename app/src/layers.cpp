@@ -122,6 +122,21 @@ const std::vector<Def>& catalogue() {
       {"x:hubs", "Logistics hubs (ports, borders, depots, silos)", "move", S::Circle, "#288cf0", "Ports, border posts, depots and silos"},
       {"x:pipe", "Fuel and gas pipelines", "move", S::Line, "#b95ff0", "Pipelines and the gas corridor"},
       {"x:trule", "Truck limits (no trucks, weight, height)", "move", S::Line, "#eb3232", "Road truck rules from z10"},
+      // round 4 (website r4_block.js, 29 Nov 2026)
+      {"x:ctcap", "Cape Town substation capacity", "grid", S::Fill, "#46b464", "Firm and installed MVA per City substation zone (2024)"},
+      {"x:nogo", "Siting no-go zones (SKA, radar, airfields, farmland)", "grid", S::Circle, "#965af0", "DFFE screening tool constraints"},
+      {"x:geol", "Geology and faults", "land", S::Fill, "#b48c64", "Council for Geoscience 1:1M geology, dykes, faults"},
+      {"x:minr", "Mineral deposits and gold leases", "land", S::Circle, "#e6be28", "CGS deposits, mineral fields, gold leases"},
+      {"x:herit", "Heritage sites", "places", S::Circle, "#c8283c", "SAHRIS sites by grade"},
+      {"x:courts", "Courts", "places", S::Circle, "#5a3c96", "Department of Justice courts (April 2024)"},
+      {"x:imd", "Deprivation index 2022", "places", S::Fill, "#dc462d", "CSIR SAIMD 2022 by municipality"},
+      {"x:gbpop", "Tshwane population growth to 2050", "places", S::Fill, "#f58c3c", "CSIR Green Book projection"},
+      {"x:econ", "Jobs and GDP by area (2021)", "places", S::Fill, "#f58c3c", "CSIR mesozones, jobs and GVA by sector"},
+      {"x:biz", "Businesses and chain stores", "places", S::Circle, "#f58c3c", "Overture places, 2 km cells and chain outlets"},
+      {"x:ctdev", "Cape Town building applications", "prop", S::Circle, "#f08c28", "Building plan and land-use applications"},
+      {"x:mfin", "Municipal finances (audit outcome)", "prop", S::Fill, "#28a05a", "Treasury Municipal Money"},
+      {"x:gbrisk", "Tshwane climate risk: heat, flood, fire, drought", "risk", S::Fill, "#dc462d", "CSIR Green Book 2.0 (City of Tshwane)"},
+      {"x:avian", "Wind farm bird and bat zones", "nature", S::Fill, "#e68c28", "DFFE screening: nest and roost buffers"},
       // base map
       {"streets", "Roads", "base", S::Line, "#5b4630", "Roads"},
       {"relief", "Terrain", "base", S::Fill, "#6f8a9c", "Hillshade"},
@@ -166,6 +181,9 @@ const std::vector<LayerOption>& layer_options() {
       {K::Set, "x:tl", "Through the years \xc2\xb7 show", {{"b", "Built-up"}, {"p", "Power stations"}, {"r", "Solar and wind"}, {"x", "Old borders"}}, "bpx"},
       // the year slider's image layers (website tla / tlw): picked like a colour option, shown under x:tl
       {K::Colour, "x:tl:air", "Air from space", {{"off", "Off"}, {"no2", "NO\xe2\x82\x82"}, {"ch4", "Methane"}}, "off"},
+      {K::Colour, "x:gbrisk", "Tshwane climate risk",
+       {{"heat", "Heat stress"}, {"vuln", "Social vulnerability"}, {"flood", "Flood hazard"}, {"fire", "Fire hazard"}, {"drought", "Future drought"}},
+       "heat"},
       {K::Colour, "x:tl:water", "Surface water", {{"off", "Off"}, {"occ", "How often wet"}, {"chg", "Change since 1984"}}, "off"},
   };
   return o;

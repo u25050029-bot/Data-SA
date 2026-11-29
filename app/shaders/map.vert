@@ -2,7 +2,7 @@
 // One vertex format for fills, lines and point symbols:
 //   pos  - position inside the tile, 0..1
 //   ext  - extrusion in screen pixels (line half-width along the normal, symbol corner); 0 for fills
-//   minz - zoom at which the vertex is fully visible; it fades in over the 0.7 zoom before
+//   minz - zoom at which the vertex is fully visible; it fades in over the 0.7 zoom before (negative: max zoom)
 //   h    - height above the ground in metres (extruded buildings)
 // The flat screen position is then tilted as geo::Camera::tilt does (3D view).
 layout(location = 0) in vec2 pos;
@@ -33,7 +33,8 @@ void main() {
   float Yp = Y * pc.cos_p - z * pc.sin_p, Zp = Y * pc.sin_p + z * pc.cos_p;
   float w = max(0.02, (pc.dist - Zp) / pc.dist);
   gl_Position = vec4((pc.centre * w + vec2(X, Yp)) * pc.inv_half - w, 0.0, w);
-  float vis = clamp((pc.zoom - (minz - 0.7)) / 0.7, 0.0, 1.0);
+  // a negative minz is a max zoom instead: the vertex shows up to -minz and fades out over the 0.4 zoom before
+  float vis = minz < 0.0 ? clamp((-minz - pc.zoom) / 0.4, 0.0, 1.0) : clamp((pc.zoom - (minz - 0.7)) / 0.7, 0.0, 1.0);
   v_color = vec4(color.rgb, color.a * pc.alpha * vis);
   v_tile = pos;
 }

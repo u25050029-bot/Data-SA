@@ -14,8 +14,9 @@ no phone numbers, no ID numbers (POPIA). Needs tippecanoe.
 import argparse, base64, gzip, json, math, os, subprocess, sys, tempfile
 
 import web_more
+import web_r4
 
-GROUPS = ["grid", "water", "risk", "nature", "vote", "prop", "land", "places", "move", "more", "r2", "freight", "years"]
+GROUPS = ["grid", "water", "risk", "nature", "vote", "prop", "land", "places", "move", "more", "r2", "freight", "years", "r4"]
 
 
 def load(d, rel):
@@ -244,17 +245,18 @@ def move(d):
 BUILDERS = {"grid": grid, "water": water, "risk": risk, "nature": nature, "vote": vote, "prop": prop, "land": land,
             "places": places, "move": move,
             "more": lambda d: web_more.more(load, d), "r2": lambda d: web_more.r2(load, d),
-            "freight": lambda d: web_more.freight(load, d), "years": lambda d: web_more.years(load, d)}
+            "freight": lambda d: web_more.freight(load, d), "years": lambda d: web_more.years(load, d),
+            "r4": lambda d: web_r4.r4(load, d)}
 ZOOMS = {"grid": (3, 12), "water": (3, 12), "risk": (3, 11), "nature": (3, 11), "vote": (3, 12), "prop": (5, 13),
          "land": (5, 12), "places": (5, 13), "move": (3, 11),
-         "more": (3, 13), "r2": (3, 12), "freight": (3, 13), "years": (3, 10)}
+         "more": (3, 13), "r2": (3, 12), "freight": (3, 13), "years": (3, 10), "r4": (3, 11)}
 
 
 # layers that carry many features nationally: their card rows ship from zoom SLIM_UNTIL + 1 only
 SLIM_LAYERS = {"x_schools", "x_wiki", "x_lsev", "x_npe", "x_mainp", "x_wstn", "x_tsite", "wards", "x_wcfire", "x_gbif", "x_wvt"}
 SLIM_UNTIL = 8
 # groups whose points must all show at every zoom, as on the website (no dropping to fit a tile size)
-KEEP_ALL = {"more", "r2", "freight", "years"}
+KEEP_ALL = {"more", "r2", "freight", "years", "r4"}
 
 
 def main():
