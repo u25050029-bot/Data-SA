@@ -403,6 +403,9 @@ class App {
   struct WinRect {
     bool on = false;
     float x = 0, y = 0, w = 0, h = 0;
+    // the spot the user chose, while a smaller window, monitor or DPI pushes the window into view (kw 0: none)
+    float kx = 0, ky = 0, kw = 0, kh = 0;
+    float lx = 0, ly = 0, lw = 0, lh = 0;  // where it was last drawn: any other change (TILE, step aside) is a new spot
   };
   struct Layout {
     std::string rail = "left", side = "left";  // rail: left right top bottom; panel: left right float

@@ -10,6 +10,9 @@ namespace gsa::settings {
 // %APPDATA%\GridOfSA\settings.json on Windows, $XDG_CONFIG_HOME/GridOfSA or ~/.config/GridOfSA elsewhere.
 std::string default_path();
 
+// Drops settings whose value has the wrong type (and wrong-typed list items) so defaults apply.
+void sanitize(nlohmann::json& d);
+
 class Store {
  public:
   explicit Store(std::string path = default_path());

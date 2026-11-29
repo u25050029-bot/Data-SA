@@ -104,6 +104,7 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
   extras_req_ = fetch("/v1/data/extras");  // fact of the day, records, SA as 100 people, the year slider's numbers
 
   const auto& sd = settings_->data();
+  try {  // settings::sanitize drops wrong-typed values; anything it misses must not stop start-up either
   side_open_ = sd.value("side_open", true);
   if (opt_.screenshot.empty() || !opt_.settings_path.empty()) {  // screenshots read an explicit settings file
     rules_ = find::rules_from(sd.value("find_rules", json::array()));
@@ -171,6 +172,9 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
       cmp_.clear();
       kept_.clear();
     }
+  }
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "gsa: a saved setting could not be read (%s); defaults used for the rest\n", e.what());
   }
   if (opt_.screenshot.empty() && sd.contains("topic")) set_topic(sd.value("topic", "start"));
   else set_topic(opt_.topic.empty() ? "start" : topic_id(opt_.topic));
@@ -354,11 +358,16 @@ void App::init_imgui() {
 // ------------------------------------------------------------------ loop
 
 int App::run() {
-  while (!glfwWindowShouldClose(win_)) {
-    glfwPollEvents();
-    frame();
-    ++frames_;
-    if (opt_.max_frames && frames_ >= opt_.max_frames && opt_.screenshot.empty()) break;
+  try {
+    while (!glfwWindowShouldClose(win_)) {
+      glfwPollEvents();
+      frame();
+      ++frames_;
+      if (opt_.max_frames && frames_ >= opt_.max_frames && opt_.screenshot.empty()) break;
+    }
+  } catch (const vk::Error&) {
+    if (opt_.screenshot.empty()) save_settings();  // e.g. a lost device: keep the user's state, then report and close
+    throw;
   }
   if (opt_.screenshot.empty()) save_settings();
   return 0;

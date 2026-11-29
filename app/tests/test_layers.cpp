@@ -233,3 +233,17 @@ TEST_CASE("filters: voltage bins, fuels, wards") {
   ms.filter = f;
   CHECK(ms != layers::map_style(s));  // a filter change rebuilds the meshes
 }
+
+TEST_CASE("settings of the wrong type fall back to their defaults") {
+  auto d = nlohmann::json::parse(R"({"quick":"yes","year":"2020","topic":4,"cmp":[1,"WC032"],
+    "mon":["x",{"t":5,"id":"WC032"},{"t":"m","id":"WC032"}],"layer_opts":{},"views":[{"name":"Home","lon":28.0,"lat":"x"}]})");
+  gsa::settings::sanitize(d);
+  CHECK_FALSE(d.contains("quick"));
+  CHECK_FALSE(d.contains("year"));
+  CHECK_FALSE(d.contains("topic"));
+  CHECK(d["cmp"] == nlohmann::json::array({"WC032"}));
+  CHECK(d["mon"].size() == 1);
+  CHECK(d["views"].empty());
+  CHECK(d.contains("layer_opts"));
+  CHECK(d.value("quick", true));
+}

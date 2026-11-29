@@ -726,10 +726,16 @@ void App::ui_year_bar() {
 // snapping to the screen, the bar, the panel and the other windows when let go.
 bool App::float_frame(const char* id, const char* title, WinRect& r, bool* dock, bool* close) {
   const float W = float(cam_.w), H = float(cam_.h) - kStatusH;
+  // clamp into view, but remember the user's spot and go back to it once the screen has room again
+  if (r.kw > 0 && r.x == r.lx && r.y == r.ly && r.w == r.lw && r.h == r.lh) r.x = r.kx, r.y = r.ky, r.w = r.kw, r.h = r.kh;
+  const WinRect want = r;
   r.w = std::clamp(r.w, 220.0f, std::max(220.0f, W - 40));
   r.h = std::clamp(r.h, 120.0f, std::max(120.0f, H - 20));
   r.x = std::clamp(r.x, 0.0f, std::max(0.0f, W - r.w));
   r.y = std::clamp(r.y, 0.0f, std::max(0.0f, H - r.h));
+  if (r.x != want.x || r.y != want.y || r.w != want.w || r.h != want.h) r.kx = want.x, r.ky = want.y, r.kw = want.w, r.kh = want.h;
+  else r.kw = 0;
+  const WinRect shown = r;
   ImGui::SetNextWindowPos(ImVec2(r.x, r.y));
   ImGui::SetNextWindowSize(ImVec2(r.w, r.h));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -812,6 +818,8 @@ bool App::float_frame(const char* id, const char* title, WinRect& r, bool* dock,
     dl->AddLine(ImVec2(p.x + r.w - 4 - 4.0f * float(i), p.y + r.h - 3), ImVec2(p.x + r.w - 3, p.y + r.h - 4 - 4.0f * float(i)), u32(kFaint));
   block_window();
   ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + kTitleH));
+  if (r.x != shown.x || r.y != shown.y || r.w != shown.w || r.h != shown.h) r.kw = 0;  // moved or resized: this is the new spot
+  r.lx = r.x, r.ly = r.y, r.lw = r.w, r.lh = r.h;
   if (dock) *dock = dclick;
   if (close) *close = cclick;
   return true;
@@ -1134,7 +1142,11 @@ int App::tile_windows() {
 }
 
 json App::layout_json() const {
-  const auto wr = [](const WinRect& r) { return json{{"on", r.on}, {"x", r.x}, {"y", r.y}, {"w", r.w}, {"h", r.h}}; };
+  // saved at the user's own spot, not where a small screen pushed the window
+  const auto wr = [](const WinRect& r) {
+    return r.kw > 0 ? json{{"on", r.on}, {"x", r.kx}, {"y", r.ky}, {"w", r.kw}, {"h", r.kh}}
+                    : json{{"on", r.on}, {"x", r.x}, {"y", r.y}, {"w", r.w}, {"h", r.h}};
+  };
   json pops = json::array();
   for (const auto& p : pops_)
     pops.push_back({{"kind", int(p.k.card.kind)}, {"id", p.k.card.id}, {"lon", p.k.card.lon}, {"lat", p.k.card.lat},

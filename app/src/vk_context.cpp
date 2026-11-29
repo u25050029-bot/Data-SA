@@ -10,6 +10,10 @@
 namespace gsa::vk {
 
 void check(VkResult r, const char* what) {
+  // a lost device (driver reset, GPU removed or hung) cannot be drawn on again: stop cleanly with a plain message
+  if (r == VK_ERROR_DEVICE_LOST)
+    throw Error("The graphics card stopped responding (the driver reset or the GPU was removed). Grid of SA has closed; "
+                "your settings are saved. Please start it again, and update the graphics driver if this keeps happening.");
   if (r != VK_SUCCESS) throw Error(std::string(what) + " failed (VkResult " + std::to_string(int(r)) + ")");
 }
 
