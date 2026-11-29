@@ -1,5 +1,7 @@
 #include "mesh.hpp"
 
+#include <cctype>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -196,12 +198,33 @@ void extrude_buildings(const mvt::Layer& l, std::vector<Vertex>& out) {
   }
 }
 
+// Marine protected-area zones and biosphere reserves sit in class 'nat' but are not land cover: they painted green
+// boxes over the sea and whole regions green (website patch_render103 L1/L2, its LU_SEA test).
+bool sea_zone(const mvt::Feature& f) {
+  if (f.str("c") != "nat") return false;
+  std::string n = f.str("name");
+  if (n.empty()) return false;
+  for (char& ch : n) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  const auto word = [&](const std::string& w) {
+    for (size_t i = n.find(w); i != std::string::npos; i = n.find(w, i + 1)) {
+      const bool a = i == 0 || !std::isalnum(static_cast<unsigned char>(n[i - 1]));
+      const bool b = i + w.size() >= n.size() || !std::isalnum(static_cast<unsigned char>(n[i + w.size()]));
+      if (a && b) return true;
+    }
+    return false;
+  };
+  return n.find("marine protected area") != std::string::npos || n.find("biosphere reserve") != std::string::npos ||
+         word("restricted zone") || word("controlled zone") || word("control zone") || word("catch and release zone") ||
+         word("inshore") || word("offshore");
+}
+
 // The website's base map (dark theme): land use under everything, then roads with casings and rail.
 // Tiles below zoom 10 are the overview (main roads only), from 10 the regional tiles (every class).
 void base_map(const mvt::Tile& tile, bool overview, Mesh& out) {
   if (const auto* l = tile.layer("land")) {
     for (const auto& f : l->features) {
       if (f.type != mvt::GeomType::Polygon) continue;
+      if (sea_zone(f)) continue;
       const auto c = style::land_use(f.str("c"), overview);
       if (c.a) add_polygon(f, c.packed(), out.fill);
     }
