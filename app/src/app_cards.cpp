@@ -862,6 +862,7 @@ void App::ui_spot(Card& c) {
       ImGui::Spacing();
     }
   }
+  ui_spot_hazards(c.lon, c.lat);  // fire, burn scars and flood here (website hzx)
   // jobs, income and services in the municipality (Census 2011), solar yield
   if (fdata_)
     if (const auto* fm = fdata_->muni_at(c.lon, c.lat); fm && fm->un >= 0) {

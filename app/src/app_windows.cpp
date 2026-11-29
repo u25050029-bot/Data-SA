@@ -81,8 +81,13 @@ std::vector<LegendItem> web_legend(const std::string& id, const std::string& opt
     return {{rgb(20, 140, 70), "CBA 1"}, {rgb(90, 190, 90), "CBA 2"}, {rgb(190, 200, 80), "ESA 1"}, {rgb(220, 220, 140), "ESA 2 and other"}};
   if (id == "x:threat") return {{rgb(220, 50, 50), "Critically endangered"}, {rgb(245, 140, 40), "Endangered"}, {rgb(245, 210, 70), "Vulnerable"}};
   if (id == "x:fire")
-    return {{rgb(255, 224, 102), "1 year"}, {rgb(240, 90, 40), "5"}, {rgb(160, 40, 90), "10"}, {rgb(60, 20, 80), "15+ years"}};
-  if (id == "x:flood") return {{rgb(20, 70, 220), "High: under 2 m above the river"}, {rgb(90, 150, 255), "Moderate: 2\xe2\x80\x93" "5 m"}};
+    return {{rgb(255, 236, 140), "1 year"}, {rgb(240, 110, 40), "4"}, {rgb(180, 30, 80), "8"}, {rgb(100, 20, 125), "11"}, {rgb(50, 20, 125), "14 years"}};
+  if (id == "x:burn19")
+    return {{rgb(250, 230, 90), "Jan"}, {rgb(240, 120, 40), "May"}, {rgb(195, 40, 60), "Aug"}, {rgb(85, 25, 125), "Dec"}};
+  if (id == "x:flood")
+    return {{rgb(10, 50, 200), "River flood: every 10 years"}, {rgb(25, 80, 215), "20"}, {rgb(45, 110, 230), "50"}, {rgb(70, 140, 240), "100"},
+            {rgb(110, 170, 248), "200"}, {rgb(150, 200, 252), "500 years"}, {rgb(40, 175, 200), "Low ground near smaller streams: under 2 m above"},
+            {rgb(120, 210, 225), "2\xe2\x80\x93" "5 m above"}};
   if (id == "x:dolo") return {{rgb(230, 110, 60), "Probable"}, {rgb(240, 200, 90), "Possible"}};
   if (id == "x:quakes")
     return {{rgb(200, 200, 210), "under 3"}, {rgb(250, 200, 60), "3\xe2\x80\x93" "4"}, {rgb(245, 120, 40), "4\xe2\x80\x93" "5"}, {rgb(220, 40, 60), "5+"}};
@@ -202,8 +207,9 @@ const char* web_legend_title(const std::string& id) {
   if (id == "x:traffic") return "Road traffic \xc2\xb7 vehicles per day (AADT)";
   if (id == "x:flights") return "Flight routes \xc2\xb7 observed flights 2019\xe2\x80\x93" "21";
   if (id == "x:ships") return "Ship traffic \xc2\xb7 AIS reports 2015\xe2\x80\x93" "21";
-  if (id == "x:fire") return "Years with a fire, 2000\xe2\x80\x93" "2025";
-  if (id == "x:flood") return "Flood-prone land (modelled, indicative)";
+  if (id == "x:fire") return "Years with a fire, 2012\xe2\x80\x93" "2025 (VIIRS 375 m)";
+  if (id == "x:burn19") return "Burn scars 2019 (Sentinel-2, 20 m), by month";
+  if (id == "x:flood") return "River flood zone (JRC model, 30 m)";
   if (id == "x:dolo") return "Dolomite (sinkhole risk)";
   if (id == "x:quakes") return "Earthquakes and mine tremors";
   if (id == "x:ctcap") return "Cape Town substation capacity (City data, 2024)";

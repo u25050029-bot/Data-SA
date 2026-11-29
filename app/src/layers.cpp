@@ -52,8 +52,9 @@ const std::vector<Def>& catalogue() {
       {"x:dwsx", "Other DWS dam stations", "water", S::Circle, "#96a0af", "DWS stations with no weekly level"},
       {"x:wsa", "Water report card by municipality (DWS)", "water", S::Fill, "#78c86e", "Green, Blue and No Drop 2025"},
       // hazards
-      {"x:fire", "Fire history", "risk", S::Fill, "#ff7043", "Burnt area history"},
-      {"x:flood", "Flood-prone land (modelled)", "risk", S::Fill, "#4fa3e8", "Modelled flood zones"},
+      {"x:fire", "Fire history", "risk", S::Fill, "#ff7043", "NASA VIIRS fires 2012-2025, 136 m"},
+      {"x:burn19", "Burn scars 2019 (Sentinel-2, 20 m)", "risk", S::Fill, "#f06e28", "ESA Fire_cci burn scars by month"},
+      {"x:flood", "Flood-prone land (river flood model)", "risk", S::Fill, "#4fa3e8", "JRC river flood zones sharpened to 30 m"},
       {"x:dolo", "Dolomite (sinkholes)", "risk", S::Fill, "#bfa07a", "Dolomite land"},
       {"x:quakes", "Earthquakes and tremors", "risk", S::Circle, "#ff7043", "Recorded seismic events"},
       {"x:wcfire", "Fires on record (Western Cape)", "risk", S::Fill, "#f57828", "CapeNature fire history"},
@@ -166,7 +167,7 @@ const std::vector<Topic>& topics() {
       {"places", "", "Places", "7", {"x:crime", "x:masts", "munis"}, "Crime, masts and fibre."},
       {"move", "", "Travel", "8", {"x:air", "x:flights", "x:ships", "x:ev"}, "Airports, routes, ports and chargers."},
       {"nature", "", "Nature", "9", {"x:pa", "x:cba", "x:wetl"}, "Protected and sensitive areas."},
-      {"risk", "", "Hazards", "0", {"x:flood", "x:fire", "x:dolo", "x:quakes"}, "Floods, fires, sinkholes and quakes."},
+      {"risk", "", "Hazards", "0", {"x:flood", "x:fire", "x:burn19", "x:dolo", "x:quakes"}, "Floods, fires, sinkholes and quakes."},
   };
   return t;
 }
@@ -373,8 +374,9 @@ std::vector<std::string> tl_rasters(const State& s) {
 
 std::string raster_pack(const std::string& id) {
   static const std::set<std::string> raster = {"relief", "x:fire", "x:flood", "x:ships", "x:farms", "x:rain12", "x:rainn",
-                                             "x:pvout", "x:ghi", "x:roof"};
+                                             "x:pvout", "x:ghi", "x:roof", "x:burn19"};
   if (!raster.count(id)) return {};
+  if (id == "x:burn19") return "raster-b19";
   return "raster-" + (id.rfind("x:", 0) == 0 ? id.substr(2) : id);
 }
 
@@ -387,7 +389,10 @@ float raster_opacity(const std::string& pack, double z) {
   if (pack == "raster-ships") return 0.7f;
   if (pack.rfind("raster-tln", 0) == 0 || pack.rfind("raster-tlc", 0) == 0) return 0.75f;  // year slider: air
   if (pack.rfind("raster-tl", 0) == 0) return 0.9f;                                         // built-up, surface water
-  if (pack == "raster-fire") return z > 10 ? 0.6f : 0.85f;
+  // sharper hazards (website hzx)
+  if (pack == "raster-fire") return z > 11 ? 0.6f : 0.82f;
+  if (pack == "raster-b19") return z > 12 ? 0.65f : 0.85f;
+  if (pack == "raster-flood") return z > 13 ? 0.7f : 0.85f;
   if (pack == "raster-rain12" || pack == "raster-rainn") return z > 10 ? 0.45f : z > 8 ? 0.65f : 0.85f;
   if (pack == "raster-pvout" || pack == "raster-ghi" || pack == "raster-roof") return z > 10 ? 0.5f : 0.8f;
   return 1.0f;
