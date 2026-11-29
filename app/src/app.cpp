@@ -413,6 +413,7 @@ bool App::bench_step() {
       return false;
     }
     dragging_ = drag_moved_ = true;  // counts as a gesture
+    gesture_t_ = now;
     const double dt = std::clamp(double(ImGui::GetIO().DeltaTime), 0.001, 0.1);
     if (t < 3) cam_.pan_px(-240 * dt, -60 * dt);
     else cam_.bearing = std::fmod(cam_.bearing + 30 * dt + 540.0, 360.0) - 180.0;
@@ -580,6 +581,8 @@ void App::frame() {
   const double dt = opt_.screenshot.empty() ? std::min(0.1, now - last_frame_t_) : -1.0;
   last_frame_t_ = now;
   const double f2 = now_s();
+  // mid-gesture the labels keep their last placement and are re-placed after a 180 ms pause or on release
+  map_->set_label_hold(dragging_ && drag_moved_ && now - gesture_t_ < 0.18);
   map_->prepare(cam_, packs_, blockers_, dt);
   {
     const double f3 = now_s(), ms = (f3 - f0) * 1000;
@@ -1565,8 +1568,12 @@ void App::handle_input() {
     // no picking mid-gesture)
     double wx, wy;
     cam_.to_world(m.x, m.y, wx, wy);
+    // 3D hover picking runs at most every 90 ms (website patch_render102); the last name stays meanwhile
+    const bool hover_wait = cam_.pitch > 1 && now_s() - hover_t_ < 0.09;
+    if (!hover_wait) hover_t_ = now_s();
     if (dragging_ && drag_moved_) {
       hover_name_.clear();
+    } else if (hover_wait) {
     } else if (const auto* lv = live_pick(m.x, m.y)) {
       hover_name_ = (lv->name.empty() ? lv->id : lv->name) + (lv->kind == "plane" ? " (plane)" : " (ship)");
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -1590,6 +1597,7 @@ void App::handle_input() {
         if (std::hypot(m.x - io.MouseClickedPos[0].x, m.y - io.MouseClickedPos[0].y) > 3) drag_moved_ = true;
         if (drag_moved_) {
           fly_.reset();
+          gesture_t_ = now_s();
           if (io.KeyCtrl) {  // Ctrl+drag tilts the map
             cam_.pitch = pitch_target_ = std::clamp(cam_.pitch - dy * 0.3, 0.0, geo::kMaxPitch);
             if (cam_.pitch > 1) cam_.bearing = std::fmod(cam_.bearing - dx * 0.4 + 540.0, 360.0) - 180.0;  // and turns it

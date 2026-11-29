@@ -133,7 +133,10 @@ void App::live_poll() {
                                    [](auto& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }),
                     live_sends_.end());
   // latest positions for the view (bbox snapped to half degrees so pans reuse the cached answer)
+  // mid-gesture the plane and ship refresh waits (website patch_render102): answers are taken once the map stops
+  const bool gesture = (dragging_ && drag_moved_) || fling_vx_ != 0 || fling_vy_ != 0;
   for (LiveFeed* f : {&planes_, &ships_}) {
+    if (gesture) break;
     const bool plane = f == &planes_;
     if (f->req.valid() && f->req.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       const auto r = f->req.get();

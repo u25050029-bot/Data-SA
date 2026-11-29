@@ -1,5 +1,7 @@
 #include "map_renderer.hpp"
 
+#include <mapbox/earcut.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -242,6 +244,7 @@ MapRenderer::~MapRenderer() {
     pool_->free(g.buf);
     release(g);
   }
+  for (auto& h : hl_) pool_->free(h.buf);
   ctx_.flush_garbage();  // image tiles queued for release free their sets from the pool below
   vkDestroyPipeline(dev, raster_pipeline_, nullptr);
   vkDestroyPipelineLayout(dev, raster_layout_, nullptr);
@@ -648,6 +651,46 @@ void MapRenderer::upload(VkCommandBuffer cmd) {
   }
 }
 
+void MapRenderer::set_highlights(const std::vector<Highlight>& hs) {
+  if (hs == hl_in_) return;
+  hl_in_ = hs;
+  for (auto& h : hl_) free_later(h.buf);
+  hl_.clear();
+  for (const auto& h : hs) {
+    if (h.ring.size() < 3) continue;
+    // each ring lives in the z14 tile under its first point, in that tile's units (it may run past the edges)
+    HighlightGpu g;
+    g.id.z = 14;
+    const double n = double(1u << g.id.z);
+    g.id.x = uint32_t(std::clamp(h.ring[0][0] * n, 0.0, n - 1));
+    g.id.y = uint32_t(std::clamp(h.ring[0][1] * n, 0.0, n - 1));
+    std::vector<std::array<float, 2>> pts;
+    mvt::Ring ring;
+    for (const auto& q : h.ring) {
+      const float x = float((q[0] - g.id.ox()) * n), y = float((q[1] - g.id.oy()) * n);
+      pts.push_back({x, y});
+      ring.push_back({x, y});
+    }
+    if (pts.front() == pts.back()) pts.pop_back();
+    else ring.push_back(ring.front());
+    std::vector<mesh::Vertex> fill, lines;
+    if (h.fill) {
+      const std::vector<std::vector<std::array<float, 2>>> poly{pts};
+      for (uint32_t i : mapbox::earcut<uint32_t>(poly)) fill.push_back({pts[i][0], pts[i][1], 0, 0, h.fill, 0});
+    }
+    if (h.line) mesh::add_line(ring, h.width / 2, h.line, 0, false, lines);
+    if (fill.empty() && lines.empty()) continue;
+    g.buf = pool_->alloc((fill.size() + lines.size()) * sizeof(mesh::Vertex));
+    if (!g.buf) continue;
+    auto* dst = static_cast<mesh::Vertex*>(g.buf.mapped);
+    std::memcpy(dst, fill.data(), fill.size() * sizeof(mesh::Vertex));
+    std::memcpy(dst + fill.size(), lines.data(), lines.size() * sizeof(mesh::Vertex));
+    g.fill = uint32_t(fill.size());
+    g.lines = uint32_t(lines.size());
+    hl_.push_back(g);
+  }
+}
+
 void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
   ++frame_;
   const auto& keys = keys_;
@@ -679,7 +722,27 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
     // standing buildings go after every other tile's lines in 3D: borders, roads and highlights lie on the ground,
     // so the walls cover them instead of the lines painting over the walls (website patch_render102 item 1)
     const bool stand = pass == 1 && style_.extrude;
+    // the selected areas: fill after every tile's fills, outline after the ground lines and before standing buildings
+    const auto highlights = [&](bool lines) {
+      for (const auto& h : hl_) {
+        const uint32_t first = lines ? h.fill : 0, count = lines ? h.lines : h.fill;
+        if (!count || !h.buf.buf) continue;
+        double sx, sy;
+        cam.to_flat(h.id.ox(), h.id.oy(), sx, sy);
+        pc.origin[0] = float(sx * dpr);
+        pc.origin[1] = float(sy * dpr);
+        pc.k = float(h.id.size() * scale * dpr);
+        if (raised) height_map(h.id, pc.hoff, pc.hk);
+        vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Push), &pc);
+        const VkDeviceSize off = h.buf.offset;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &h.buf.buf, &off);
+        vkCmdDraw(cmd, count, 1, first, 0);
+        vertices_ += count;
+      }
+    };
+    if (pass == 1) highlights(false);  // after the images, so an image layer does not hide the fill
     for (size_t ki = 0; ki < keys.size() * (stand ? 2 : 1); ++ki) {
+      if (stand && ki == keys.size()) highlights(true);
       const auto& k = keys[ki % keys.size()];
       if (stand && (k.pack == "buildings") != (ki >= keys.size())) continue;
       auto it = tiles_.find(k);
@@ -702,6 +765,7 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
       vkCmdDraw(cmd, count, 1, first, 0);
       vertices_ += count;
     }
+    if (pass == 1 && (!stand || keys.empty())) highlights(true);
   }
   text_.draw(cmd, text_verts_, dpr);
   vertices_ += text_verts_.size();

@@ -1,6 +1,7 @@
 // Draws vector tiles with one Vulkan pipeline (fills, lines and symbols share a vertex format).
 #pragma once
 
+#include <array>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -59,6 +60,16 @@ class MapRenderer {
   bool load_fonts(const std::string& assets_dir);
   // Before the frame: picks the tiles to draw and places labels clear of `blockers` (interface
   // rectangles, logical pixels). dt < 0 skips label fades.
+  void set_label_hold(bool hold) { engine_.set_hold(hold); }
+  // Selected areas on the ground (an open plot, the ctrl-click selection), drawn by the map itself so they lie on the
+  // terrain under the buildings in 3D (website patch_render102): fill with the tile fills, outline before the buildings.
+  struct Highlight {
+    std::vector<std::array<double, 2>> ring;  // world units
+    uint32_t fill = 0, line = 0;              // packed RGBA as ImGui's IM_COL32; 0 = none
+    float width = 2;                          // outline width in pixels
+    bool operator==(const Highlight&) const = default;
+  };
+  void set_highlights(const std::vector<Highlight>& hs);
   void prepare(const geo::Camera& cam, const std::vector<PackZoom>& packs, const std::vector<text::Rect>& blockers,
                double dt);
   // Outside the render pass: uploads the glyph atlas when it changed, and new image tiles.
@@ -142,6 +153,13 @@ class MapRenderer {
 
   vk::Context& ctx_;
   std::unique_ptr<vk::VertexPool> pool_;
+  struct HighlightGpu {
+    geo::TileId id;
+    vk::Slice buf;
+    uint32_t fill = 0, lines = 0;
+  };
+  std::vector<Highlight> hl_in_;
+  std::vector<HighlightGpu> hl_;
   void free_later(vk::Slice& s);
   void evict();  // back to the pool once the frames in flight are done with it
   VkPipelineLayout layout_ = VK_NULL_HANDLE;

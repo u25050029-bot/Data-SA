@@ -254,12 +254,22 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
       if (l.icon) {
         const float r = l.icon->radius + l.icon->halo_px;
         icon_box = {l.x - r, l.y - r, l.x + r, l.y + r};
-        if (!l.icon_overlap) icon_ok = !blocked(icon_box) && index_.free(icon_box);
+        if (!l.icon_overlap && !hold_) icon_ok = !blocked(icon_box) && index_.free(icon_box);
       }
       // text positions to try: centred without an icon, right then left of one
       float tx = 0, ty = l.y + baseline_off;
       bool text_ok = false;
-      if (!l.text.empty() && icon_ok) {
+      const auto was = last_on_.find(l.key);
+      const uint8_t wbits = was == last_on_.end() ? 0 : was->second;
+      if (hold_) {
+        icon_ok = !l.icon || l.icon_overlap || (wbits & 2);
+        if (!l.text.empty() && (wbits & 1)) {
+          text_ok = true;
+          tx = !l.icon ? l.x - run.width / 2 : (wbits & 4) ? l.x - (l.icon->radius + 4) - run.width : l.x + l.icon->radius + 4;
+        } else if (l.icon) {
+          tx = l.x + l.icon->radius + 4;
+        }
+      } else if (!l.text.empty() && icon_ok) {
         std::vector<float> xs;
         if (l.icon) {
           const float gap = l.icon->radius + 4;
@@ -277,11 +287,15 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
           }
         }
       }
-      if (l.icon && !l.text_optional && !l.text.empty() && !text_ok) icon_ok = l.icon_overlap;
-      if (icon_ok && l.icon && !l.icon_overlap) index_.insert(icon_box);
+      if (!hold_ && l.icon && !l.text_optional && !l.text.empty() && !text_ok) icon_ok = l.icon_overlap;
+      if (!hold_ && icon_ok && l.icon && !l.icon_overlap) index_.insert(icon_box);
       if (text_ok) {
-        index_.insert(text_box(tx, ty, run, l.style.size));
+        if (!hold_) index_.insert(text_box(tx, ty, run, l.style.size));
         ++placed_;
+      }
+      {
+        const uint8_t bits = uint8_t((text_ok ? 1 : 0) | (icon_ok && l.icon ? 2 : 0) | (l.icon && tx < l.x ? 4 : 0));
+        if (bits) now_on_[l.key] = bits;
       }
       const float a = l.text.empty() ? 0 : step(l.key, text_ok, dt);
       if (icon_ok && l.icon) {
@@ -347,8 +361,9 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
       const LineLabel& use = flip ? rev : l;
       const auto& ucum = flip ? rcum : cum;
       const float ud = flip ? total - d : d;
+      if (hold_ && !last_on_.count(key)) near = true;
       bool ok = !near && place_line(use, run, ai, ud, ucum, nullptr, 1, boxes);
-      if (ok)
+      if (ok && !hold_)
         for (const auto& b : boxes)
           if (blocked(b) || !index_.free(b)) {
             ok = false;
@@ -356,7 +371,9 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
           }
       const float a = step(key, ok, dt);
       if (ok) {
-        for (const auto& b : boxes) index_.insert(b);
+        now_on_[key] = 1;
+        if (!hold_)
+          for (const auto& b : boxes) index_.insert(b);
         line_anchors_[l.text].push_back(ap);
         ++placed_;
       }
@@ -364,6 +381,8 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
     }
   }
   out.insert(out.begin(), icons.begin(), icons.end());
+  last_on_.swap(now_on_);
+  now_on_.clear();
 
   // forget labels that left the view
   for (auto it = fades_.begin(); it != fades_.end();)

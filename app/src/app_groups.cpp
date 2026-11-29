@@ -768,10 +768,18 @@ void App::ui_sel_draw() {
     if (fill) dl->AddConcavePolyFilled(pts.data(), int(pts.size()), fill);
     dl->AddPolyline(pts.data(), int(pts.size()), line, ImDrawFlags_Closed, lw);
   };
+  // areas on the ground go to the map, which drapes them on the terrain under the buildings (website patch_render102)
+  std::vector<MapRenderer::Highlight> ground;
+  const auto ground_ring = [&](const json& ring, ImU32 fill, ImU32 line, float lw) {
+    MapRenderer::Highlight h;
+    for (const auto& q : ring) h.ring.push_back({q[0].get<double>(), q[1].get<double>()});
+    h.fill = fill, h.line = line, h.width = lw;
+    ground.push_back(std::move(h));
+  };
   // the open plot (or building): its outline and every building on it
   const Card& c = cards_.back();
   if (c.kind == Card::Facility && c.props.value("layer", "") == "parcel" && panel_ == Panel::None) {
-    if (c.props.contains("_ring")) poly(c.props["_ring"], 0, u32(kAccent, 0.9f), 2);
+    if (c.props.contains("_ring")) ground_ring(c.props["_ring"], 0, u32(kAccent, 0.9f), 2);
     if (c.props.contains("_blds"))
       for (const auto& b : c.props["_blds"]) poly(b["r"], u32(kAccent, 0.42f), u32(kAccent), 1.6f, b.value("h", 0.0));
   }
@@ -780,7 +788,7 @@ void App::ui_sel_draw() {
   for (size_t i = 0; i < msel_.size(); ++i) {
     const auto& s = msel_[i];
     const auto& p = s["card"].value("props", json::object());
-    if (p.contains("_ring")) poly(p["_ring"], u32(kAccent, 0.18f), u32(kAccent), 2.4f);
+    if (p.contains("_ring")) ground_ring(p["_ring"], u32(kAccent, 0.18f), u32(kAccent), 2.4f);
     if (p.contains("_blds"))
       for (const auto& b : p["_blds"]) poly(b["r"], u32(kAccent, 0.45f), u32(kAccent), 1.2f, b.value("h", 0.0));
     double sx, sy;
@@ -791,6 +799,7 @@ void App::ui_sel_draw() {
     const std::string n = std::to_string(i + 1);
     dl->AddText(font_mono_, 10, ImVec2(q.x + 11, q.y - 16), u32(kAccent), n.c_str());
   }
+  if (map_) map_->set_highlights(ground);
 }
 
 // The buildings on a plot, once the buildings tiles there are loaded: [{r: ring, h, m2, k}]

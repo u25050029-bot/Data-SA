@@ -116,6 +116,10 @@ class Engine {
   // Places everything added since begin(), advances fades by dt seconds and writes quads.
   // dt < 0 skips fades (labels appear at once; used for screenshots).
   void finish(double dt, std::vector<Vertex>& out);
+  // Mid-gesture (website patch_render102): keep the last placement decisions instead of re-running collision;
+  // labels still follow the map, and the caller drops the hold after a 180 ms pause or on release.
+  void set_hold(bool hold) { hold_ = hold && !last_on_.empty(); }
+  bool held() const { return hold_; }
 
   bool animating() const { return animating_; }
   // The pick id of the icon under a screen point (last drawn wins), or -1.
@@ -153,6 +157,8 @@ class Engine {
   const Run& shaped(const Style& st, const std::string& text);
   std::unordered_map<std::string, Run> runs_;
   int runs_gen_ = -1;
+  bool hold_ = false;
+  std::unordered_map<std::string, uint8_t> last_on_, now_on_;  // placed keys: bit 1 text, 2 icon, 4 text left of icon
   uint64_t frame_ = 0;
   bool animating_ = false;
   size_t placed_ = 0;

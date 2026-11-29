@@ -311,6 +311,7 @@ class App {
   int hf_dz_ = -1;
   double hf_fade_ = 0;
   bool dragging_ = false, drag_moved_ = false;
+  double gesture_t_ = 0, hover_t_ = 0;  // last drag movement; last 3D hover pick
   double drag_x_ = 0, drag_y_ = 0;
   std::vector<PackZoom> packs_;      // tile packs drawn now: admin, the web packs in use, grid
   std::vector<PackZoom> all_packs_;  // every vector tile pack the back-end serves
