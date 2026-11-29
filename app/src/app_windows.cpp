@@ -175,6 +175,17 @@ std::vector<LegendItem> web_legend(const std::string& id, const std::string& opt
       return {{rgb(90, 140, 220), "Shrinking"}, {r5[0], "Little growth"}, {r5[2], "Grows by about 75%"}, {r5[4], "Grows by 150% or more"}};
     if (id == "x:econ") return {{r5[0], "1"}, {r5[1], ""}, {r5[2], ""}, {r5[3], ""}, {r5[4], "300+"}};
     if (id == "x:biz") return {{r5[0], "1 place"}, {r5[1], ""}, {r5[2], ""}, {r5[3], ""}, {r5[4], "500+"}};
+    {
+      // round 5 (r5_block.js): its own ramp and the diverging change scale
+      static const ImU32 q[5] = {rgb(255, 245, 210), rgb(253, 205, 120), rgb(245, 145, 60), rgb(220, 70, 45), rgb(140, 20, 45)};
+      if (id == "x:eskdebt")
+        return {{rgb(120, 170, 120), "Nothing owed or under R1 m"}, {q[1], "About R10 m"}, {q[2], "About R100 m"}, {q[3], "About R1 bn"}, {q[4], "R10 bn"}};
+      if (id == "x:debtors") return {{q[0], "R1,000 or less"}, {rgb(251, 197, 109), "About R5,000"}, {rgb(228, 99, 51), "About R30,000"}, {q[4], "R150,000+"}};
+      if (id == "x:census") return {{rgb(70, 120, 200), "Fell"}, {q[0], "About the same"}, {rgb(253, 200, 114), "+30%"}, {q[4], "+80% or more"}};
+      if (id == "x:towns") return {{rgb(70, 120, 200), "Shrank"}, {rgb(254, 225, 165), "+20%"}, {q[4], "+80% or more"}, {rgb(150, 90, 200), "New since 2011"}};
+      if (id == "x:gh2")
+        return {{rgb(20, 130, 90), "Most suitable"}, {rgb(100, 190, 110), "Suitable"}, {rgb(200, 225, 150), "Acceptable"}, {rgb(230, 220, 200), "Less suitable"}};
+    }
     if (id == "x:avian")
       return {{rgb(230, 140, 40), "Raptor nests, larks, cranes, bird areas"}, {rgb(200, 60, 60), "Cape vulture colonies, roosts, feeding sites"},
               {rgb(110, 80, 60), "Bat roosts"}};
@@ -208,11 +219,19 @@ const char* web_legend_title(const std::string& id) {
   if (id == "x:econ") return "Formal and informal jobs per km\xc2\xb2, 2021 (CSIR mesozones)";
   if (id == "x:biz") return "Businesses and places (Overture, 2 km cells; chain outlets from z10)";
   if (id == "x:avian") return "Wind farm sensitivity: birds and bats (DFFE screening)";
+  if (id == "x:eskdebt") return "Overdue to Eskom, unpaid over 90 days (latest month)";
+  if (id == "x:debtors") return "Owed to the council by customers, per household";
+  if (id == "x:census") return "Population change, Census 2011 to 2022";
+  if (id == "x:towns") return "Towns and settlements, population change 2011 to 2021";
+  if (id == "x:gh2") return "Green hydrogen export suitability (CSIR)";
   return "";
 }
 
 const char* web_legend_note(const std::string& id) {
   if (id == "x:schools") return "2025 matric pass rate (DBE) \xc2\xb7 size: learners";
+  if (id == "x:eskdebt") return "Self-reported by each municipality to Treasury. Metros pay Eskom on time, so they show nothing overdue.";
+  if (id == "x:debtors") return "Unpaid rates and service bills from homes, businesses and the state, divided by 2022 households.";
+  if (id == "x:gh2") return "Combines solar and wind resource, water, land, ports and pipelines. Unsuitable or restricted land is left clear.";
   if (id == "x:tl") return "circle size: MW running that year";
   if (id == "x:wiki") return "from z6; bigger dot: has a Wikipedia article";
   if (id == "x:wvt") return "median roll value and 2026 turnout, each split into thirds";

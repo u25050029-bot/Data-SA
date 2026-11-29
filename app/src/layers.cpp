@@ -137,6 +137,12 @@ const std::vector<Def>& catalogue() {
       {"x:mfin", "Municipal finances (audit outcome)", "prop", S::Fill, "#28a05a", "Treasury Municipal Money"},
       {"x:gbrisk", "Tshwane climate risk: heat, flood, fire, drought", "risk", S::Fill, "#dc462d", "CSIR Green Book 2.0 (City of Tshwane)"},
       {"x:avian", "Wind farm bird and bat zones", "nature", S::Fill, "#e68c28", "DFFE screening: nest and roost buffers"},
+      // round 5 (website r5_block.js, Version 100, 29 Nov 2026)
+      {"x:eskdebt", "Municipal debt to Eskom and water boards", "grid", S::Fill, "#dc462d", "Treasury aged creditors, monthly to March 2026"},
+      {"x:gh2", "Green hydrogen export suitability", "grid", S::Fill, "#14825a", "CSIR Green Hydrogen Export Atlas, 2.5 km"},
+      {"x:debtors", "Unpaid municipal bills per household", "prop", S::Fill, "#f5913c", "Treasury aged debtors by service and customer"},
+      {"x:census", "Census 2022 vs 2011", "places", S::Fill, "#4678c8", "Stats SA via CSIR, population change by municipality"},
+      {"x:towns", "Towns and settlements 1996-2021", "places", S::Fill, "#965ac8", "CSIR settlements with population and GVA"},
       // base map
       {"streets", "Roads", "base", S::Line, "#5b4630", "Roads"},
       {"relief", "Terrain", "base", S::Fill, "#6f8a9c", "Hillshade"},
