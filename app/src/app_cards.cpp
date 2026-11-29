@@ -1563,7 +1563,8 @@ void App::ui_panel_keys() {
       {"Esc", "Close the top card or panel"},
       {"Ctrl Z", "Undo; Ctrl Shift Z or Ctrl Y redoes"},
       {"Shift F", "Clear every filter"},
-      {"Ctrl drag", "Tilt the map (3D)"},
+      {"Ctrl drag", "Tilt and turn the map (3D)"},
+      {"O", "Orbit in 3D (again to stop)"},
   };
   for (const auto& [k, v] : keys) {
     const ImVec2 p = ImGui::GetCursorScreenPos();

@@ -28,9 +28,12 @@ struct Push {
   float sin_p, cos_p;
   float dist;
   float zscale;  // framebuffer pixels per metre of height
-  float pad[2];
+  float sin_b, cos_b;  // bearing
+  float hoff[2];       // raised terrain (map.vert)
+  float hk, hs, h0;
+  float pad;
 };
-static_assert(sizeof(Push) == 64);
+static_assert(sizeof(Push) == 88);
 
 struct RasterPush {
   float origin[2];
@@ -39,13 +42,18 @@ struct RasterPush {
   float inv_half[2];
   float uv0[2];
   float uvk;
-  float pad[3];
+  float grid;
   float centre[2];
   float sin_p, cos_p;
   float dist;
-  float pad2[3];
+  float sin_b, cos_b;
+  float hk;
+  float hoff[2];
+  float hs, h0;
+  int32_t order;
+  float pad;
 };
-static_assert(sizeof(RasterPush) == 80);
+static_assert(sizeof(RasterPush) == 96);
 
 template <typename P>
 void set_tilt(P& pc, const geo::Camera& cam, float dpr) {
@@ -55,6 +63,9 @@ void set_tilt(P& pc, const geo::Camera& cam, float dpr) {
   pc.sin_p = float(std::sin(t));
   pc.cos_p = float(std::cos(t));
   pc.dist = float(cam.dist() * dpr);
+  const double b = cam.bearing * geo::kPi / 180;
+  pc.sin_b = float(std::sin(b));
+  pc.cos_b = float(std::cos(b));
 }
 constexpr uint32_t kMaxImages = 512;      // descriptor sets for image tiles
 constexpr int kImageUploadsPerFrame = 12;  // spread big jumps over a few frames
@@ -67,8 +78,11 @@ MapRenderer::MapRenderer(vk::Context& ctx) : ctx_(ctx), pool_(std::make_unique<v
   const VkDevice dev = ctx.device();
   VkShaderModule vs = ctx.shader(map_vert, sizeof(map_vert)), fs = ctx.shader(map_frag, sizeof(map_frag));
 
+  init_heights();
   VkPushConstantRange pr{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Push)};
   VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  li.setLayoutCount = 1;
+  li.pSetLayouts = &height_set_layout_;
   li.pushConstantRangeCount = 1;
   li.pPushConstantRanges = &pr;
   vk::check(vkCreatePipelineLayout(dev, &li, nullptr, &layout_), "vkCreatePipelineLayout");
@@ -159,8 +173,9 @@ void MapRenderer::init_raster_pipeline() {
   VkShaderModule vs = ctx_.shader(raster_vert, sizeof(raster_vert)), fs = ctx_.shader(raster_frag, sizeof(raster_frag));
   VkPushConstantRange pr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(RasterPush)};
   VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-  li.setLayoutCount = 1;
-  li.pSetLayouts = &raster_set_layout_;
+  const VkDescriptorSetLayout sets[2] = {raster_set_layout_, height_set_layout_};
+  li.setLayoutCount = 2;
+  li.pSetLayouts = sets;
   li.pushConstantRangeCount = 1;
   li.pPushConstantRanges = &pr;
   vk::check(vkCreatePipelineLayout(dev, &li, nullptr, &raster_layout_), "vkCreatePipelineLayout(raster)");
@@ -233,6 +248,12 @@ MapRenderer::~MapRenderer() {
   vkDestroyDescriptorPool(dev, raster_pool_, nullptr);
   vkDestroyDescriptorSetLayout(dev, raster_set_layout_, nullptr);
   vkDestroySampler(dev, raster_sampler_, nullptr);
+  vkDestroyImageView(dev, hf_img_.view, nullptr);
+  vkDestroyImage(dev, hf_img_.image, nullptr);
+  vkFreeMemory(dev, hf_img_.mem, nullptr);
+  vkDestroyDescriptorPool(dev, hf_pool_, nullptr);
+  vkDestroyDescriptorSetLayout(dev, height_set_layout_, nullptr);
+  vkDestroySampler(dev, hf_sampler_, nullptr);
   vkDestroyPipeline(dev, pipeline_, nullptr);
   vkDestroyPipelineLayout(dev, layout_, nullptr);
 }
@@ -567,7 +588,8 @@ void MapRenderer::prepare(const geo::Camera& cam, const std::vector<PackZoom>& p
   for (const auto& rp : style_.rasters) {
     auto p = std::find_if(packs.begin(), packs.end(), [&](const PackZoom& z) { return z.pack == rp; });
     if (p == packs.end()) continue;
-    const float alpha = layers::raster_opacity(rp, cam.zoom);
+    float alpha = layers::raster_opacity(rp, cam.zoom);
+    if (rp == "raster-relief" && cam.raised()) alpha = std::max(alpha, 0.6f);  // the 3D terrain skin (website patch_3d2)
     if (alpha <= 0.01f) continue;
     const int tz = tile_zoom(cam.zoom, *p);
     for (const auto& id : geo::cover(cam, tz)) {
@@ -616,6 +638,7 @@ void MapRenderer::prepare(const geo::Camera& cam, const std::vector<PackZoom>& p
 
 void MapRenderer::upload(VkCommandBuffer cmd) {
   text_.upload(cmd, atlas_);
+  upload_heights(cmd);
   int n = 0;
   for (const auto& d : raster_draws_) {
     auto& g = tiles_.at(d.src);
@@ -641,12 +664,17 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
   set_tilt(pc, cam, dpr);
   // metres -> pixels at the centre's latitude (Mercator stretches both ways alike)
   pc.zscale = float(scale * dpr / (40075016.686 * std::cos(geo::lat_of(cam.cy) * geo::kPi / 180)));
+  const bool raised = cam.raised() && hf_ && cam.terrain == hf_.get();
+  pc.hs = raised ? float(cam.exag) * pc.zscale : 0.0f;
+  pc.h0 = float(cam.h0);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &hf_set_, 0, nullptr);
 
   // three passes so borders and symbols always sit above every tile's fills; images go over the fills
   for (int pass = 0; pass < 3; ++pass) {
     if (pass == 1 && !raster_draws_.empty()) {
       draw_rasters(cmd, cam, dpr);
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &hf_set_, 0, nullptr);
     }
     for (const auto& k : keys) {
       auto it = tiles_.find(k);
@@ -662,6 +690,7 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
       pc.origin[0] = float(sx * dpr);
       pc.origin[1] = float(sy * dpr);
       pc.k = float(k.id.size() * scale * dpr);
+      if (raised) height_map(k.id, pc.hoff, pc.hk);
       vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Push), &pc);
       const VkDeviceSize off = g.buf.offset;
       vkCmdBindVertexBuffers(cmd, 0, 1, &g.buf.buf, &off);
@@ -681,7 +710,39 @@ void MapRenderer::draw_rasters(VkCommandBuffer cmd, const geo::Camera& cam, floa
   pc.inv_half[0] = 2.0f / float(ext.width);
   pc.inv_half[1] = 2.0f / float(ext.height);
   set_tilt(pc, cam, dpr);
-  for (const auto& d : raster_draws_) {
+  const bool raised = cam.raised() && hf_ && cam.terrain == hf_.get();
+  const double zscale = scale * dpr / (40075016.686 * std::cos(geo::lat_of(cam.cy) * geo::kPi / 180));
+  pc.hs = raised ? float(cam.exag * zscale) : 0.0f;
+  pc.h0 = float(cam.h0);
+  pc.grid = raised ? 16.0f : 1.0f;
+  // farthest cells first: the far direction on the flat map is (sin b, -cos b)
+  pc.order = std::abs(pc.sin_b) > std::abs(pc.cos_b) ? (1 | (pc.sin_b > 0 ? 2 : 0)) : (pc.cos_b > 0 ? 0 : 2);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, raster_layout_, 1, 1, &hf_set_, 0, nullptr);
+  std::vector<const RasterDraw*> order;
+  order.reserve(raster_draws_.size());
+  for (const auto& d : raster_draws_) order.push_back(&d);
+  if (raised) {  // within each image layer, far tiles first
+    auto key = [&](const RasterDraw* d) {
+      double fx, fy, sx, sy;
+      cam.to_flat(d->at.ox() + d->at.size() / 2, d->at.oy() + d->at.size() / 2, fx, fy);
+      cam.tilt(fx, fy, 0, sx, sy);
+      return sy;
+    };
+    std::vector<double> ky(order.size());
+    for (size_t i = 0; i < order.size(); ++i) ky[i] = key(order[i]);
+    std::vector<size_t> idx(order.size());
+    for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
+    std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) {
+      if (order[a]->src.pack != order[b]->src.pack) return a < b;
+      return ky[a] < ky[b];
+    });
+    std::vector<const RasterDraw*> o2;
+    for (size_t i : idx) o2.push_back(order[i]);
+    order.swap(o2);
+  }
+  const uint32_t nv = uint32_t(6 * pc.grid * pc.grid);
+  for (const auto* dp : order) {
+    const auto& d = *dp;
     const auto& g = tiles_.at(d.src);
     if (!g.ready) continue;
     double sx, sy;
@@ -693,12 +754,117 @@ void MapRenderer::draw_rasters(VkCommandBuffer cmd, const geo::Camera& cam, floa
     pc.uv0[0] = d.u0;
     pc.uv0[1] = d.v0;
     pc.uvk = d.uk;
+    if (raised) height_map(d.at, pc.hoff, pc.hk);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, raster_layout_, 0, 1, &g.img.set, 0, nullptr);
     vkCmdPushConstants(cmd, raster_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(RasterPush), &pc);
-    vkCmdDraw(cmd, 6, 1, 0, 0);
-    vertices_ += 6;
+    vkCmdDraw(cmd, nv, 1, 0, 0);
+    vertices_ += nv;
   }
+}
+
+// ---- raised terrain: one kHeightN x kHeightN float image of ground heights around the view
+void MapRenderer::init_heights() {
+  const VkDevice dev = ctx_.device();
+  VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  si.magFilter = si.minFilter = VK_FILTER_NEAREST;  // the shaders blend the four texels themselves
+  si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  vk::check(vkCreateSampler(dev, &si, nullptr, &hf_sampler_), "vkCreateSampler(heights)");
+  VkDescriptorSetLayoutBinding b{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+  VkDescriptorSetLayoutCreateInfo sli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+  sli.bindingCount = 1;
+  sli.pBindings = &b;
+  vk::check(vkCreateDescriptorSetLayout(dev, &sli, nullptr, &height_set_layout_), "vkCreateDescriptorSetLayout(heights)");
+  VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+  VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  pi.maxSets = 1;
+  pi.poolSizeCount = 1;
+  pi.pPoolSizes = &ps;
+  vk::check(vkCreateDescriptorPool(dev, &pi, nullptr, &hf_pool_), "vkCreateDescriptorPool(heights)");
+  VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+  dai.descriptorPool = hf_pool_;
+  dai.descriptorSetCount = 1;
+  dai.pSetLayouts = &height_set_layout_;
+  vk::check(vkAllocateDescriptorSets(dev, &dai, &hf_set_), "vkAllocateDescriptorSets(heights)");
+
+  VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  ii.imageType = VK_IMAGE_TYPE_2D;
+  ii.format = VK_FORMAT_R32_SFLOAT;
+  ii.extent = {uint32_t(kHeightN), uint32_t(kHeightN), 1};
+  ii.mipLevels = 1;
+  ii.arrayLayers = 1;
+  ii.samples = VK_SAMPLE_COUNT_1_BIT;
+  ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+  ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  vk::check(vkCreateImage(dev, &ii, nullptr, &hf_img_.image), "vkCreateImage(heights)");
+  VkMemoryRequirements mr;
+  vkGetImageMemoryRequirements(dev, hf_img_.image, &mr);
+  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  ai.allocationSize = mr.size;
+  ai.memoryTypeIndex = ctx_.memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  vk::check(vkAllocateMemory(dev, &ai, nullptr, &hf_img_.mem), "vkAllocateMemory(heights)");
+  vkBindImageMemory(dev, hf_img_.image, hf_img_.mem, 0);
+  VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  vi.image = hf_img_.image;
+  vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  vi.format = VK_FORMAT_R32_SFLOAT;
+  vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vk::check(vkCreateImageView(dev, &vi, nullptr, &hf_img_.view), "vkCreateImageView(heights)");
+  VkDescriptorImageInfo dii{hf_sampler_, hf_img_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+  w.dstSet = hf_set_;
+  w.descriptorCount = 1;
+  w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  w.pImageInfo = &dii;
+  vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+}
+
+void MapRenderer::set_terrain(std::shared_ptr<const geo::HeightField> f) {
+  if (f && f->n != kHeightN) return;
+  if (f == hf_) return;
+  hf_ = std::move(f);
+  hf_dirty_ = true;
+}
+
+void MapRenderer::upload_heights(VkCommandBuffer cmd) {
+  if (hf_init_ && !hf_dirty_) return;
+  const size_t bytes = size_t(kHeightN) * kHeightN * sizeof(float);
+  vk::Buffer staging = ctx_.create_buffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  if (hf_) std::memcpy(staging.mapped, hf_->m.data(), bytes);
+  else std::memset(staging.mapped, 0, bytes);
+  VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+  b.srcAccessMask = hf_init_ ? VK_ACCESS_SHADER_READ_BIT : 0;
+  b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  b.oldLayout = hf_init_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+  b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  b.image = hf_img_.image;
+  b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vkCmdPipelineBarrier(cmd, hf_init_ ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+  VkBufferImageCopy c{};
+  c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  c.imageExtent = {uint32_t(kHeightN), uint32_t(kHeightN), 1};
+  vkCmdCopyBufferToImage(cmd, staging.buf, hf_img_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+  b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+                       1, &b);
+  ctx_.destroy_later(staging);
+  hf_init_ = true;
+  hf_dirty_ = false;
+}
+
+// where a tile sits in the height image: texel of its origin and texels per tile unit
+void MapRenderer::height_map(const geo::TileId& id, float hoff[2], float& hk) const {
+  const double n = hf_->n / hf_->span;
+  hoff[0] = float((id.ox() - hf_->x0) * n - 0.5);
+  hoff[1] = float((id.oy() - hf_->y0) * n - 0.5);
+  hk = float(id.size() * n);
 }
 
 const map_labels::FeatureRef* MapRenderer::pick_icon(double sx, double sy) const {

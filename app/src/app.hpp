@@ -49,6 +49,8 @@ struct AppOptions {
   std::string command;         // command lines to run at start, separated by ";" ("apollo DES; KEEP")
   std::optional<double> lon, lat, zoom;
   std::optional<double> pitch;  // tilt in degrees (3D), 0 to 60
+  std::optional<double> bearing;  // degrees, the compass direction at the top
+  bool orbit = false;
   std::optional<std::pair<double, double>> spot;  // right-click spot to open (lon, lat)
   std::string measure;  // "area:lon,lat,lon,lat,...": a finished measurement (for screenshots)
   bool bench = false;          // fly a fixed tour and print frame timings and tile coverage
@@ -299,6 +301,14 @@ class App {
   };
   std::optional<Fly> fly_;
   double pitch_target_ = 0;  // the tilt eases towards this
+  // 3D: raised terrain and orbit (app_3d.cpp)
+  void terrain_update(double dt);
+  void orbit_toggle();
+  bool orbit_ = false;
+  std::shared_ptr<geo::HeightField> hf_;
+  std::future<std::shared_ptr<geo::HeightField>> hf_job_;
+  int hf_dz_ = -1;
+  double hf_fade_ = 0;
   bool dragging_ = false, drag_moved_ = false;
   double drag_x_ = 0, drag_y_ = 0;
   std::vector<PackZoom> packs_;      // tile packs drawn now: admin, the web packs in use, grid

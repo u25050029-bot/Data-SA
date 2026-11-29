@@ -188,6 +188,8 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
   }
   if (opt_.zoom) cam_.zoom = *opt_.zoom;
   if (opt_.pitch) cam_.pitch = pitch_target_ = std::clamp(*opt_.pitch, 0.0, geo::kMaxPitch);
+  if (opt_.bearing) cam_.bearing = *opt_.bearing;
+  if (opt_.orbit) orbit_toggle();
   if (!opt_.lon) cam_.cx -= ((free_left() + free_right()) / 2 - cam_.w / 2.0) / cam_.scale();  // centre the country in the free map area
   if (opt_.select.rfind("live:", 0) == 0 && opt_.select.find('/') != std::string::npos) {
     // "live:ship/601234567": a live card (scripted runs)
@@ -481,6 +483,7 @@ void App::frame() {
     cam_.pitch = std::abs(pitch_target_ - cam_.pitch) <= step ? pitch_target_
                                                                 : cam_.pitch + (pitch_target_ > cam_.pitch ? step : -step);
   }
+  terrain_update(std::min(0.1, double(ImGui::GetIO().DeltaTime)));
 
   if (opt_.bench && !bench_step()) {
     bench_report();
@@ -575,7 +578,7 @@ void App::frame() {
   // scripted screenshot: wait until no tiles are missing or in flight and areas have loaded
   const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
-                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !rx_job_.valid() && !rx_lim_job_.valid() && !ms_route_job_.valid() && !ms_prof_job_.valid() && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
+                    !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !rx_job_.valid() && !rx_lim_job_.valid() && !ms_route_job_.valid() && !ms_prof_job_.valid() && !hf_job_.valid() && cam_.pitch == pitch_target_ && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
                     std::none_of(card_parts_req_.begin(), card_parts_req_.end(), [](const auto& f) { return f.second.valid(); });
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
   if (idle && prof_.t_settled == 0) prof_.t_settled = now_s();
@@ -1366,6 +1369,12 @@ bool App::run_command(const std::string& line) {
     open_near(lon, lat, km, cards_.back().kind == Card::Home ? "Map centre" : label);
   } else if (c == "TR" || c == "FAIL" || c == "FEED" || c == "PATH" || c == "WI" || c == "ANA") {
     ana_command(c, a);
+  } else if (c == "3D") {  // terrain and tilt
+    pitch_target_ = cam_.pitch > 1 ? 0 : 50;
+    if (pitch_target_ > 0 && !lstate_.terrain && avail_.count("relief")) {
+      lstate_.terrain = true;
+      apply_layers();
+    }
   } else if (c == "BACK") {  // the previous map view
     if (back_.empty()) toast("No earlier view");
     else {
@@ -1488,6 +1497,7 @@ void App::handle_input() {
           fly_.reset();
           if (io.KeyCtrl) {  // Ctrl+drag tilts the map
             cam_.pitch = pitch_target_ = std::clamp(cam_.pitch - dy * 0.3, 0.0, geo::kMaxPitch);
+            if (cam_.pitch > 1) cam_.bearing = std::fmod(cam_.bearing - dx * 0.4 + 540.0, 360.0) - 180.0;  // and turns it
           } else {
             cam_.pan_px(dx, dy);
             // pointer speed in px/s, smoothed, for the glide after letting go
@@ -1563,6 +1573,7 @@ void App::handle_input() {
       side_open_ = true;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_M, false)) open_panel(Panel::Measure);
+    if (ImGui::IsKeyPressed(ImGuiKey_O, false) && !io.KeyCtrl) orbit_toggle();  // website v93: orbit
     if (ImGui::IsKeyPressed(ImGuiKey_W, false) && !shift) open_spot(geo::lon_of(cam_.cx), geo::lat_of(cam_.cy));
     if (ImGui::IsKeyPressed(ImGuiKey_W, false) && shift) open_panel(Panel::Watch);
     if (ImGui::IsKeyPressed(ImGuiKey_KeypadMultiply, false) || (shift && ImGui::IsKeyPressed(ImGuiKey_8, false))) watch_current();

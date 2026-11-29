@@ -8,7 +8,6 @@ layout(push_constant) uniform PC {
   vec2 inv_half;
   vec2 uv0;
   float uvk;
-  float pad[3];
 } pc;
 
 layout(location = 0) in vec2 v_uv;

@@ -98,6 +98,10 @@ int main(int argc, char** argv) {
       opt.lon = lon, opt.lat = lat, opt.zoom = z;
     } else if (a == "--pitch") {
       opt.pitch = std::atof(val().c_str());
+    } else if (a == "--bearing") {
+      opt.bearing = std::atof(val().c_str());
+    } else if (a == "--orbit") {
+      opt.orbit = true;
     } else if (a == "-h" || a == "--help") return usage(nullptr), 0;
     else return usage(("unknown option " + a).c_str());
   }

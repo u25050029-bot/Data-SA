@@ -48,23 +48,57 @@ struct TileIdHash {
 // renderer applies the tilt on the GPU with the same formula as tilt().
 inline constexpr double kMaxPitch = 60.0;
 
+// Ground heights over a square of the world, for raised 3D terrain (rebuilt as the view moves).
+struct HeightField {
+  double x0 = 0, y0 = 0, span = 0;  // world units
+  int n = 0;                        // n x n samples, at texel centres
+  std::vector<float> m;             // metres, row-major, north first
+  double at(double wx, double wy) const {
+    if (n <= 0 || span <= 0) return 0;
+    const double u = std::clamp((wx - x0) / span * n - 0.5, 0.0, n - 1.0), v = std::clamp((wy - y0) / span * n - 0.5, 0.0, n - 1.0);
+    const int i = std::min(int(u), n - 2 < 0 ? 0 : n - 2), j = std::min(int(v), n - 2 < 0 ? 0 : n - 2);
+    const double fx = u - i, fy = v - j;
+    const size_t N = size_t(n);
+    const auto h = [&](int a, int b) { return double(m[size_t(b) * N + size_t(a)]); };
+    return (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fy) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fy;
+  }
+};
+
 struct Camera {
   double cx = mx(25.2), cy = my(-28.8);  // centre, world units
   double zoom = 5.4;
   double w = 1280, h = 800;            // viewport in logical pixels
   double pitch = 0;                    // degrees
+  double bearing = 0;                  // degrees, the compass direction at the top of the screen (3D orbit)
+  // raised terrain: ground heights, how much they are stretched (0 = flat) and the height at the centre,
+  // which sits at the pivot so the camera never goes under the hills (website v93)
+  const HeightField* terrain = nullptr;
+  double exag = 0, h0 = 0;
 
   double scale() const { return kTilePx * std::pow(2.0, zoom); }  // pixels per world unit
   double dist() const { return 1.5 * h; }                         // camera height over the centre, pixels
+  double px_per_m() const { return scale() / (40075016.686 * std::cos(lat_of(cy) * kPi / 180)); }
+  bool raised() const { return terrain && exag > 0; }
+  // height of the (stretched) ground under a flat screen point, in pixels over the pivot
+  double ground_px(double fx, double fy) const {
+    if (!raised()) return 0;
+    return (terrain->at((fx - w / 2) / scale() + cx, (fy - h / 2) / scale() + cy) - h0) * exag * px_per_m();
+  }
   // Flat screen point -> tilted screen point; z is height above the ground in pixels.
   void tilt(double fx, double fy, double z, double& sx, double& sy) const {
-    if (pitch <= 0 && z == 0) {
+    z += ground_px(fx, fy);
+    if (pitch <= 0 && z == 0 && bearing == 0) {
       sx = fx;
       sy = fy;
       return;
     }
     const double t = pitch * kPi / 180, c = std::cos(t), s = std::sin(t), D = dist();
-    const double X = fx - w / 2, Y = fy - h / 2;
+    double X = fx - w / 2, Y = fy - h / 2;
+    if (bearing != 0) {
+      const double b = bearing * kPi / 180, cb = std::cos(b), sb = std::sin(b), x0 = X;
+      X = x0 * cb + Y * sb;
+      Y = -x0 * sb + Y * cb;
+    }
     const double Yp = Y * c - z * s, Zp = Y * s + z * c;
     const double k = D / std::max(1.0, D - Zp);
     sx = w / 2 + X * k;
@@ -80,16 +114,27 @@ struct Camera {
     tilt(fx, fy, 0, sx, sy);
   }
   // Screen point -> the ground point under it (above the horizon it clamps to far away).
+  // With raised terrain it walks the ray down to the ground a few times.
   void to_world(double sx, double sy, double& x, double& y) const {
     double fx = sx, fy = sy;
-    if (pitch > 0) {
+    if (pitch > 0 || bearing != 0 || raised()) {
       const double t = pitch * kPi / 180, c = std::cos(t), s = std::sin(t), D = dist();
-      const double v = (sy - h / 2) / D;
-      const double den = std::max(0.05, c + v * s);
-      const double Y = v * D / den;
-      const double k = D / (D - Y * s);
-      fx = w / 2 + (sx - w / 2) / k;
-      fy = h / 2 + Y;
+      const double b = bearing * kPi / 180, cb = std::cos(b), sb = std::sin(b);
+      const double Xs = sx - w / 2, Ys = sy - h / 2;
+      double z = 0;
+      for (int it = 0; it < (raised() ? 6 : 1); ++it) {
+        // solve the tilt for the flat Y that lands on screen row Ys at height z
+        const double den = std::max(0.05 * D, c * D + Ys * s);
+        const double Y = (Ys * D - Ys * z * c + z * s * D) / den;
+        const double k = D / std::max(1.0, D - (Y * s + z * c));
+        const double X = Xs / k;
+        fx = w / 2 + X * cb - Y * sb;
+        fy = h / 2 + X * sb + Y * cb;
+        if (!raised()) break;
+        const double nz = ground_px(fx, fy);
+        if (std::abs(nz - z) < 0.25) break;
+        z = nz;
+      }
     }
     x = (fx - w / 2) / scale() + cx;
     y = (fy - h / 2) / scale() + cy;

@@ -65,6 +65,9 @@ class MapRenderer {
   void upload(VkCommandBuffer cmd);
   // Inside the render pass: fills, image layers, lines, then icons and text.
   void draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr);
+  // raised 3D terrain: the ground heights the shaders use (n must be kHeightN); null = flat
+  static constexpr int kHeightN = 1024;
+  void set_terrain(std::shared_ptr<const geo::HeightField> f);
 
   bool labels_animating() const { return engine_.animating(); }
   size_t labels_placed() const { return engine_.placed(); }
@@ -119,6 +122,9 @@ class MapRenderer {
   void upload_image(VkCommandBuffer cmd, GpuTile& g);
   void release(GpuTile& g);
   void init_raster_pipeline();
+  void init_heights();
+  void upload_heights(VkCommandBuffer cmd);
+  void height_map(const geo::TileId& id, float hoff[2], float& hk) const;
   void draw_rasters(VkCommandBuffer cmd, const geo::Camera& cam, float dpr);
   std::vector<TileKey> drawable(const geo::Camera& cam, const std::vector<PackZoom>& packs) const;
   static int tile_zoom(double zoom, const PackZoom& p);
@@ -134,6 +140,13 @@ class MapRenderer {
   VkDescriptorSetLayout raster_set_layout_ = VK_NULL_HANDLE;
   VkDescriptorPool raster_pool_ = VK_NULL_HANDLE;
   VkSampler raster_sampler_ = VK_NULL_HANDLE;
+  VkDescriptorSetLayout height_set_layout_ = VK_NULL_HANDLE;
+  VkDescriptorPool hf_pool_ = VK_NULL_HANDLE;
+  VkDescriptorSet hf_set_ = VK_NULL_HANDLE;
+  VkSampler hf_sampler_ = VK_NULL_HANDLE;
+  GpuImage hf_img_;
+  std::shared_ptr<const geo::HeightField> hf_;
+  bool hf_init_ = false, hf_dirty_ = false;
   std::vector<RasterDraw> raster_draws_;  // from prepare()
   layers::MapStyle style_;
   std::vector<map_labels::FeatureRef> picks_;

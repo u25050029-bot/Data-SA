@@ -87,3 +87,37 @@ TEST_CASE("tilted view: screen and ground points round-trip") {
   CHECK(ax == doctest::Approx(wx).epsilon(1e-9));
   CHECK(ay == doctest::Approx(wy).epsilon(1e-9));
 }
+
+TEST_CASE("3D camera: bearing and raised terrain round-trip screen and ground") {
+  using namespace gsa::geo;
+  HeightField hf;
+  hf.n = 64;
+  hf.span = 0.002;
+  hf.x0 = mx(18.4) - 0.001;
+  hf.y0 = my(-33.96) - 0.001;
+  hf.m.resize(64 * 64);
+  for (int j = 0; j < 64; ++j)
+    for (int i = 0; i < 64; ++i) hf.m[size_t(j * 64 + i)] = float(500 + 400 * std::sin(i * 0.2) * std::cos(j * 0.15));
+  Camera c;
+  c.cx = mx(18.4);
+  c.cy = my(-33.96);
+  c.zoom = 12;
+  c.pitch = 50;
+  c.bearing = -35;
+  c.terrain = &hf;
+  c.exag = 1.35;
+  c.h0 = hf.at(c.cx, c.cy);
+  for (const auto& [sx, sy] : {std::pair{640.0, 400.0}, {300.0, 500.0}, {900.0, 650.0}, {700.0, 250.0}}) {
+    double wx, wy, fx, fy, bx, by;
+    c.to_world(sx, sy, wx, wy);
+    c.to_flat(wx, wy, fx, fy);
+    c.tilt(fx, fy, 0, bx, by);
+    CHECK(bx == doctest::Approx(sx).epsilon(0.002));
+    CHECK(by == doctest::Approx(sy).epsilon(0.002));
+  }
+  // the pivot stays put whatever the ground height
+  double px, py;
+  c.to_screen(c.cx, c.cy, px, py);
+  CHECK(px == doctest::Approx(640));
+  CHECK(py == doctest::Approx(400));
+}

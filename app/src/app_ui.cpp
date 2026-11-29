@@ -990,7 +990,7 @@ void App::ui_controls() {
   };
   // the website's order, top to bottom: 3D, +, -, Home, then the MAP toggles button at the foot
   const float y0 = y - 4 * s - 28;
-  if (button("##3d", y0, icons::Id::Cube, cam_.pitch > 1 ? "2D" : "3D", "Tilt the map (3D); Ctrl+drag to tilt by hand", true))
+  if (button("##3d", y0, icons::Id::Cube, cam_.pitch > 1 ? "2D" : "3D", "Tilt the map (3D) with raised terrain; Ctrl+drag tilts and turns it, O orbits", true))
     pitch_target_ = cam_.pitch > 1 ? 0 : 50;
   if (button("##zi", y0 + s + 8, icons::Id::Plus, nullptr, "Zoom in (+)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::min(16.0, cam_.zoom + 1)};
   if (button("##zo", y0 + 2 * s + 8, icons::Id::Minus, nullptr, "Zoom out (-)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::max(3.0, cam_.zoom - 1)};
