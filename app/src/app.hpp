@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include <imgui.h>
 #include <nlohmann/json.hpp>
 
 #include "api_client.hpp"
@@ -75,6 +76,7 @@ class App {
     double lon = 0, lat = 0, zoom = 0;
     std::string area;  // open this area instead of flying
     int pick = -1;     // index into map facilities, to open its card
+    std::string ward;  // open this ward's card
   };
   using JsonFuture = std::future<std::optional<nlohmann::json>>;
 
@@ -89,7 +91,7 @@ class App {
   void ui();
   void ui_rail();
   void ui_side();
-  void ui_search(float x, float y, float w);
+  void ui_search(float x, float y, float w, bool asof_line = true);
   void ui_main(float x, float y, float w, float h);
   void ui_dock(float x, float y, float w, float h);
   void ui_catalogue();
@@ -361,7 +363,7 @@ class App {
   nlohmann::json extras_;  // /v1/data/extras: facts, SA as 100 people, records, timeline, news by municipality
   JsonFuture extras_req_;
   int fact_i_ = -1;
-  bool fact_hidden_ = false, quick_open_ = false, p100_open_ = false, records_open_ = false;
+  bool fact_hidden_ = false, quick_open_ = true, sources_open_ = false, p100_open_ = false, records_open_ = false;
   bool year_play_ = false;
   double year_next_ = 0;
   struct WinRect {
@@ -371,6 +373,7 @@ class App {
   struct Layout {
     std::string rail = "left", side = "left";  // rail: left right top bottom; panel: left right float
     WinRect side_f, search, layers, find;      // the floating panel and the windows split off it
+    WinRect rail_f;                            // the bar when it floats (DOCK rail float)
   } layout_;
   bool find_float_open_ = false;
   struct PopWin {
@@ -382,9 +385,13 @@ class App {
   int pop_seq_ = 0;
   std::string focus_win_;  // Ctrl+`: the window with the focus ring
   double focus_until_ = 0;
-  bool dock_menu_ = false;
+  bool dock_menu_ = false, rail_drag_ = false, panel_drag_ = false;
   std::optional<std::pair<double, double>> pick_at_;  // PICK lon,lat (scripts): open what is drawn there once tiles load
   void ui_fact();
+  void ui_sources();
+  nlohmann::json sources_;
+  void ui_topic_chips();
+  void ui_start_here();
   void ui_quick(float x, float y);
   void ui_year_bar();
   void ui_layer_extras(const layers::Def& d, float rw);
@@ -399,6 +406,59 @@ class App {
   void layout_from(const nlohmann::json& j);
   void cycle_focus();
   void poll_extras();
+
+  // the website's municipality and ward cards (app_webcard.cpp, data from tools/webcards)
+  struct Seg {
+    std::string text;
+    ImFont* font = nullptr;
+    float size = 0;
+    ImU32 colour = 0xffffffff;
+    float gap = 0;
+  };
+  float flow(ImVec2 p, float w, const std::vector<Seg>& segs, bool draw);
+  void poll_webcards();
+  const nlohmann::json* webcard(const std::string& id);
+  std::string webcard_def(int i) const;
+  bool ui_webcard(const std::string& id, double lon, double lat);
+  void web_blocks(const nlohmann::json& blocks, const std::string& key, double lon, double lat, bool nested);
+  void web_fn_strip(const nlohmann::json& fns);
+  void web_spark(const nlohmann::json& s, float w);
+  void web_dl(const nlohmann::json& rows, const std::string& key, bool numbers);
+  void web_rule();
+  void web_kick(const std::string& t, const std::string& sub = "");
+  void web_act(const std::string& act, double lon, double lat);
+  bool watched_current() const;
+  void drill(const std::string& label, const std::string& kc);  // a clicked number: colour and rank by it
+  nlohmann::json webcards_;
+  JsonFuture webcards_req_, sources_req_;
+  std::set<std::string> web_open_;  // folded parts opened on a card ("More details")
+  bool fn_more_ = false;            // the card strip shows every function (+N)
+
+  // Rank and COL (app_rank.cpp)
+  static const char* col_label(const std::string& key);
+  std::string col_fmt(double v) const;
+  void set_col(const std::string& key);
+  void ui_col_legend();
+  std::string party_short(const std::string& name) const;
+  uint32_t party_colour(const std::string& name) const;
+  bool ward_pos(const std::string& id, double& lon, double& lat) const;
+  void open_ward(const std::string& id);
+  std::vector<Row> rank_rows(const std::string& k, const double b[4], bool& loading);
+  bool ward_passes_filters(const std::string& win, double mg, double to, const std::string& mc) const;
+  void ui_rank();
+  void rank_list(std::vector<Row>& rows, float height);
+  void ui_compare_wards();
+  bool cmp_ward_current();
+  void open_peers(const std::string& code);
+  std::string col_key_;                      // COL: municipalities coloured by this measure
+  std::map<std::string, uint32_t> col_map_;  // municipality -> band colour
+  std::array<double, 4> col_br_{};
+  double col_min_ = 0, col_max_ = 0;
+  std::string rank_q_;  // Search this list
+  int rank_focus_ = -1, rank_more_ = 0;
+  std::string rank_hover_, rank_hover_ward_;  // the row under the pointer or keyboard: outlined on the map
+  std::vector<std::string> cmp_wards_;        // Compare wards (ui21)
+  std::string dock_card_;                     // the card the dock last folded for
   float rail_h() const;  // the rail's height when docked to the top or bottom, else 0
   float free_left() const;
   float free_right() const;

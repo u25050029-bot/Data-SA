@@ -35,7 +35,8 @@ def n1(v):
 
 
 def clean(p):
-    return {k: v for k, v in p.items() if v is not None and v != ""}
+    # "ﾊ" in the source names is a broken encoding of "Ê" (PRIMÊRE, SEKONDÊR); put the letter back
+    return {k: (v.replace("\uff8a", "\u00ca") if isinstance(v, str) else v) for k, v in p.items() if v is not None and v != ""}
 
 
 def pt(lon, lat):

@@ -501,20 +501,38 @@ std::string why(const Data& d, const Muni& m, const std::vector<Rule>& rules) {
 }
 
 const std::vector<RankDef>& rank_defs() {
+  // the website's Rank menu (parts 13, 24 and 38), in its order; wards and suburbs are ranked by the app
+  // from the card data (App::rank_rows)
   static const std::vector<RankDef> r = {
-      {"subs", "Substations, by voltage", false, false},
-      {"plants", "Power stations, by MW", false, false},
-      {"cap", "Grid capacity free (NTCSA 2025), MW", true, false},
-      {"dams", "Dams, lowest first", true, true},
-      {"mval", "Municipalities, by median value", true, false},
-      {"mpop", "Municipalities, by people", true, false},
-      {"mun", "Municipalities, by unemployment (Census 2011)", true, false},
-      {"minc", "Municipalities, by household income (Census 2011)", true, false},
-      {"mmat", "Municipalities, by adults with matric (Census 2011)", true, false},
-      {"mnet", "Municipalities, by homes with internet (Census 2011)", true, false},
-      {"minf", "Municipalities, by informal dwellings (Census 2011)", true, false},
-      {"mpv", "Municipalities, by solar yield", true, false},
-      {"air", "Airports", true, false},
+      {"mval", "Municipalities, by median value", true, false, "Municipalities"},
+      {"mpop", "Municipalities, by people", true, false, "Municipalities"},
+      {"mun", "Municipalities, by unemployment (Census 2011)", true, false, "Municipalities"},
+      {"minc", "Municipalities, by household income (Census 2011)", true, false, "Municipalities"},
+      {"mnet", "Municipalities, by homes with internet (Census 2011)", true, false, "Municipalities"},
+      {"mpv", "Municipalities, by solar yield", true, false, "Municipalities"},
+      {"mwsa", "Municipalities, by Green Drop score 2025", true, false, "Municipalities"},
+      {"mmat", "Municipalities, by adults with matric (2011)", true, false, "Municipalities"},
+      {"minf", "Municipalities, by informal dwellings (2011)", true, false, "Municipalities"},
+      {"melec", "Municipalities, by electric lighting (2011)", true, false, "Municipalities"},
+      {"mvallo", "Municipalities, by median value, cheapest first", true, true, "Municipalities"},
+      {"wun", "Wards, by unemployment (2011)", true, false, "Wards"},
+      {"winc", "Wards, by household income (2011)", true, false, "Wards"},
+      {"wmat", "Wards, by adults with matric (2011)", true, false, "Wards"},
+      {"wval", "Wards, by median property value", true, false, "Wards"},
+      {"wpop", "Wards, by people (2022 estimate)", true, false, "Wards"},
+      {"wmar", "Wards, closest races (2026)", true, true, "Wards"},
+      {"wto", "Wards, by turnout (2026)", true, false, "Wards"},
+      {"wflt", "Wards matching your filters, closest race first", true, true, "Wards"},
+      {"wvallo", "Wards, by median property value, cheapest first", true, true, "Wards"},
+      {"spop", "Suburbs, by people", true, false, "Suburbs"},
+      {"sden", "Suburbs, by people per km\xc2\xb2", true, false, "Suburbs"},
+      {"sval", "Suburbs, by median property value", true, false, "Suburbs"},
+      {"svallo", "Suburbs, by median property value, cheapest first", true, true, "Suburbs"},
+      {"subs", "Substations, by voltage", false, false, "Facilities"},
+      {"plants", "Power stations, by MW", false, false, "Facilities"},
+      {"cap", "Grid capacity free (NTCSA 2025), MW", true, false, "Facilities"},
+      {"dams", "Dams, lowest first", true, true, "Facilities"},
+      {"air", "Airports", true, false, "Facilities"},
   };
   return r;
 }
@@ -536,7 +554,7 @@ std::vector<RankRow> rank(const Data& d, const std::string& k, const double b[4]
       rows.push_back({o.name, fmt_num(o.a) + "%", s, o.a, o.lon, o.lat, "",
                       c(o.a < 40 ? "#e0302d" : o.a < 70 ? "#c9a20a" : "#1e78d2")});
     }
-  } else if (k == "mval" || k == "mpop") {
+  } else if (k == "mval" || k == "mpop" || k == "mvallo") {
     for (const auto& m : d.munis) {
       if (m.bb[2] < b[0] || m.bb[0] > b[2] || m.bb[3] < b[1] || m.bb[1] > b[3]) continue;
       RankRow r;
@@ -544,7 +562,7 @@ std::vector<RankRow> rank(const Data& d, const std::string& k, const double b[4]
       r.area = m.code;
       r.lon = (m.bb[0] + m.bb[2]) / 2;
       r.lat = (m.bb[1] + m.bb[3]) / 2;
-      if (k == "mval") {
+      if (k == "mval" || k == "mvallo") {
         if (m.med <= 0) continue;
         r.x = m.med;
         r.value = "R" + fmt_num(m.med);
@@ -561,7 +579,8 @@ std::vector<RankRow> rank(const Data& d, const std::string& k, const double b[4]
   } else if (k.size() > 1 && k[0] == 'm' && measure(k.substr(1)) && k != "mpop") {
     const Measure& ms = *measure(k.substr(1));
     static const std::map<std::string, const char*> colours = {{"un", "#e0602a"}, {"inc", "#2aa36b"}, {"mat", "#8a7cf0"},
-                                                               {"net", "#35d0f0"}, {"inf", "#c9a20a"}, {"pv", "#e2a400"}};
+                                                               {"net", "#35d0f0"}, {"inf", "#c2185b"}, {"pv", "#e2a400"},
+                                                               {"wsa", "#2a8fd0"}, {"elec", "#e2a400"}};
     const auto ci = colours.find(ms.key);
     for (const auto& m : d.munis) {
       if (m.bb[2] < b[0] || m.bb[0] > b[2] || m.bb[3] < b[1] || m.bb[1] > b[3]) continue;

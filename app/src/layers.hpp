@@ -160,9 +160,12 @@ struct MapStyle {
   bool find_on = false;
   std::set<std::string> find_pass;
   Filters filter;
+  // COL: every municipality in its band colour (packed RGBA); empty when the map is not coloured by a measure
+  std::map<std::string, uint32_t> muni_col;
+  std::string sel_muni, sel_ward;  // the open card's municipality or ward, lit like the website's selection
   bool operator==(const MapStyle& o) const {
     return fill == o.fill && muni_borders == o.muni_borders && lines == o.lines && subs == o.subs && plants == o.plants &&
-           names == o.names && provinces == o.provinces && street_names == o.street_names && roads == o.roads && pois == o.pois && buildings == o.buildings && extrude == o.extrude && extra == o.extra && rasters == o.rasters && find_on == o.find_on && find_pass == o.find_pass && filter == o.filter;
+           names == o.names && provinces == o.provinces && street_names == o.street_names && roads == o.roads && pois == o.pois && buildings == o.buildings && extrude == o.extrude && extra == o.extra && rasters == o.rasters && find_on == o.find_on && find_pass == o.find_pass && filter == o.filter && muni_col == o.muni_col && sel_muni == o.sel_muni && sel_ward == o.sel_ward;
   }
   bool operator!=(const MapStyle& o) const { return !(*this == o); }
 };

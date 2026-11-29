@@ -70,7 +70,9 @@ void App::ui() {
   ui_controls();
   ui_status();
   ui_year_bar();
+  ui_col_legend();
   ui_windows();
+  ui_sources();
   if (catalogue_open_) ui_catalogue();
   if (!hover_name_.empty() && !dragging_ && opt_.screenshot.empty()) {
     ImGui::SetNextWindowBgAlpha(0.96f);
@@ -86,9 +88,16 @@ void App::ui() {
 void App::ui_rail() {
   // the rail docks to any edge (the website's DOCK rail left|right|top|bottom)
   const float H = float(cam_.h) - kStatusH, W = float(cam_.w);
-  const bool horiz = layout_.rail == "top" || layout_.rail == "bottom";
-  const float rx = layout_.rail == "right" ? W - kRailW : 0, ry = layout_.rail == "bottom" ? H - rail_h() : 0;
-  const float h = horiz ? rail_h() : H;
+  const bool horiz = layout_.rail == "top" || layout_.rail == "bottom", fl = layout_.rail == "float";
+  if (fl) {  // a floating bar stays on screen
+    auto& f = layout_.rail_f;
+    f.h = std::clamp(f.h, 420.0f, H);
+    f.x = std::clamp(f.x, 0.0f, W - kRailW);
+    f.y = std::clamp(f.y, 0.0f, H - f.h);
+  }
+  const float rx = fl ? layout_.rail_f.x : layout_.rail == "right" ? W - kRailW : 0,
+              ry = fl ? layout_.rail_f.y : layout_.rail == "bottom" ? H - rail_h() : 0;
+  const float h = horiz ? rail_h() : fl ? layout_.rail_f.h : H;
   ImGui::SetNextWindowPos(ImVec2(rx, ry));
   ImGui::SetNextWindowSize(ImVec2(horiz ? W : kRailW, h));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -96,9 +105,45 @@ void App::ui_rail() {
   ImGui::Begin("##rail", nullptr, kFixed);
   auto* dl = ImGui::GetWindowDrawList();
   if (horiz) dl->AddLine(ImVec2(0, layout_.rail == "top" ? h - 0.5f : ry + 0.5f), ImVec2(W, layout_.rail == "top" ? h - 0.5f : ry + 0.5f), u32(kLine));
+  else if (fl) dl->AddRect(ImVec2(rx + 0.5f, ry + 0.5f), ImVec2(rx + kRailW - 0.5f, ry + h - 0.5f), u32(kLine), 6);
   else dl->AddLine(ImVec2(layout_.rail == "right" ? rx + 0.5f : kRailW - 0.5f, 0), ImVec2(layout_.rail == "right" ? rx + 0.5f : kRailW - 0.5f, h), u32(kLine));
   // logo
-  const float lx = horiz ? 8 : rx + 12, ly = horiz ? ry + 8 : 10, lsz = horiz ? 36 : 36;
+  // the grip (website part 40): click for the layout menu, drag to float the bar
+  {
+    const ImVec2 ga = horiz ? ImVec2(2, ry + 4) : ImVec2(rx + 14, ry + 2);
+    const ImVec2 gs = horiz ? ImVec2(12, h - 8) : ImVec2(32, 18);
+    ImGui::SetCursorScreenPos(ga);
+    ImGui::InvisibleButton("##grip", gs);
+    const bool gh = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 6)) {
+      rail_drag_ = true;
+      if (fl) {  // a floating bar follows the grip
+        layout_.rail_f.x += ImGui::GetIO().MouseDelta.x;
+        layout_.rail_f.y += ImGui::GetIO().MouseDelta.y;
+      }
+    }
+    if (ImGui::IsItemDeactivated()) {
+      if (rail_drag_) {
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        // dropped near an edge docks there; anywhere else floats the bar
+        const char* edge = m.x < 40 ? "left" : m.x > W - 40 ? "right" : m.y < 30 ? "top" : m.y > H - 30 ? "bottom" : "float";
+        if (std::string(edge) == "float" && !fl) {
+          layout_.rail_f = WinRect{true, m.x - kRailW / 2, std::max(0.0f, m.y - 20), kRailW, std::min(H - 40, 760.0f)};
+        }
+        layout_command("DOCK", std::string("rail ") + edge);
+      } else dock_menu_ = !dock_menu_;
+      rail_drag_ = false;
+    }
+    if (gh) ImGui::SetTooltip("Drag to move the bar \xc2\xb7 dock to an edge or float it \xc2\xb7 DOCK");
+    const ImU32 gc = gh || dock_menu_ ? u32(kInk) : u32(kMuted);
+    for (int i = 0; i < 2; ++i)
+      for (int j = 0; j < 3; ++j) {
+        const ImVec2 c = horiz ? ImVec2(ga.x + 3 + 5.0f * float(i), ga.y + gs.y / 2 - 5 + 5.0f * float(j))
+                               : ImVec2(ga.x + gs.x / 2 - 2.5f + 5.0f * float(i), ga.y + 4 + 5.0f * float(j));
+        dl->AddCircleFilled(c, 1.1f, gc);
+      }
+  }
+  const float lx = horiz ? 18 : rx + 12, ly = horiz ? ry + 8 : ry + 28, lsz = horiz ? 36 : 36;
   dl->AddRect(ImVec2(lx, ly), ImVec2(lx + lsz, ly + lsz), u32(kAccent), 7, 0, 1.5f);
   const ImVec2 ls = font_head_->CalcTextSizeA(13, FLT_MAX, 0, "SA");
   dl->AddText(font_head_, 13, ImVec2(lx + lsz / 2 - ls.x / 2, ly + lsz / 2 - ls.y / 2), u32(kAccent), "SA");
@@ -117,41 +162,40 @@ void App::ui_rail() {
     return Item{i, label, [this, p] { return panel_ == p; }, [this, p] { open_panel(p); }, tip};
   };
   std::vector<Item> top = {
-      topic(icons::Id::Globe, "START", "start", "Overview, nothing coloured (1)"),
-      topic(icons::Id::Bolt, "GRID", "grid", "Power and grid (2)"),
-      topic(icons::Id::Bars, "VOTE", "vote", "Votes and people (3)"),
+      topic(icons::Id::Globe, "OVERVIEW", "start", "Overview: municipal borders, towns and roads (1)"),
+      topic(icons::Id::Bolt, "GRID", "grid", "Power grid (2)"),
+      topic(icons::Id::Bars, "VOTE", "vote", "Elections (3)"),
       topic(icons::Id::Drop, "WATER", "water", "Water (4)"),
       topic(icons::Id::House, "PLOTS", "prop", "Property (5)"),
   };
   std::vector<Item> mid = {
-      Item{icons::Id::Layers, "LAYERS", [this] { return catalogue_open_; }, [this] { catalogue_open_ = !catalogue_open_; },
-           "Add layers from every topic (F2)"},
-      panel(icons::Id::Filter, "FILTER", Panel::Filter, "Filter what is drawn (F3)"),
+      Item{icons::Id::Layers, "SETTINGS", [this] { return catalogue_open_; }, [this] { catalogue_open_ = !catalogue_open_; },
+           "All layer settings"},
+      panel(icons::Id::Filter, "FILTER", Panel::Filter, "Filters (F)"),
       Item{icons::Id::Find, "FIND", [this] { return panel_ == Panel::Find; },
            [this] {
              find_tab_ = 0;
              open_panel(Panel::Find);
            },
-           "Find places where... (N)"},
-      panel(icons::Id::List, "LIST", Panel::List, "List what is in view (F4)"),
-      panel(icons::Id::Map, "AREAS", Panel::Areas, "Provinces and municipalities"),
-      panel(icons::Id::Plane, "LIVE", Panel::Live, "Live planes and ships (F5)"),
-      panel(icons::Id::Star, "WATCH", Panel::Watch, "Watchlist (Shift W)"),
-      panel(icons::Id::Bookmark, "VIEWS", Panel::Views, "Saved views (F6)"),
-      panel(icons::Id::Ruler, "MEASURE", Panel::Measure, "Measure (M)"),
-      panel(icons::Id::Clock, "REACH", Panel::Reach, "Travel-time reach (F8)"),
-      panel(icons::Id::Chart, "ANALYSE", Panel::Analyse, "Analyse an area (F9)"),
+           "Find places where\xe2\x80\xa6 (N) \xc2\xb7 Rank what is in view (Shift N)"},
+      Item{icons::Id::List, "LIST", [this] { return panel_ == Panel::Find && find_tab_ == 1 && rank_key_ == "wflt"; }, [this] { run_command("LIST"); },
+           "Results as a list"},
+      panel(icons::Id::Map, "AREAS", Panel::Areas, "Areas: province, municipality, suburb (Shift A)"),
+      panel(icons::Id::Plane, "LIVE", Panel::Live, "Live planes and ships (V)"),
+      panel(icons::Id::Star, "WATCH", Panel::Watch, "Watchlist (Shift W, F10)"),
+      panel(icons::Id::Bookmark, "VIEWS", Panel::Views, "Saved views and presets (B saves)"),
+      panel(icons::Id::Ruler, "MEASURE", Panel::Measure, "Measure distance (M)"),
+      panel(icons::Id::Clock, "REACH", Panel::Reach, "Travel-time reach (G)"),
+      panel(icons::Id::Chart, "ANALYSE", Panel::Analyse, "Grid analysis and map tools"),
   };
   std::vector<Item> bottom = {
-      Item{icons::Id::Windows, "DOCK", [this] { return dock_menu_; }, [this] { dock_menu_ = !dock_menu_; },
-           "Window layout: dock the bar and panel, float windows, saved pages (DOCK)"},
-      panel(icons::Id::Keyboard, "KEYS", Panel::Keys, "Keys and commands (?)"),
+      panel(icons::Id::Keyboard, "KEYS", Panel::Keys, "Keyboard shortcuts (?)"),
       Item{icons::Id::Moon, "THEME", [] { return false; }, [this] { toast("Light and terminal themes come with the base map (milestone E)"); },
            "Theme"},
   };
   const float n = float(top.size() + mid.size() + bottom.size());
   // vertical: items stack down the rail; horizontal (top or bottom): they run along the bar
-  const float ih = horiz ? std::clamp((W - 60 - 24) / n, 40.0f, 58.0f) : std::clamp((h - 64 - 24) / n, 34.0f, 44.0f);
+  const float ih = horiz ? std::clamp((W - 60 - 24) / n, 40.0f, 58.0f) : std::clamp((h - 82 - 24) / n, fl ? 30.0f : 34.0f, 48.0f);
   auto draw_items = [&](std::vector<Item>& items, float y) {
     for (auto& it : items) {
       const ImVec2 a = horiz ? ImVec2(y, ry + 3) : ImVec2(rx + 4, y);
@@ -167,7 +211,7 @@ void App::ui_rail() {
       if (act) {
         if (horiz) dl->AddRectFilled(ImVec2(a.x + 6, layout_.rail == "top" ? ry + h - 2.5f : ry), ImVec2(b.x - 6, layout_.rail == "top" ? ry + h : ry + 2.5f), u32(kAccent));
         else if (layout_.rail == "right") dl->AddRectFilled(ImVec2(W - 2.5f, y + 6), ImVec2(W, y + ih - 8), u32(kAccent));
-        else dl->AddRectFilled(ImVec2(0, y + 6), ImVec2(2.5f, y + ih - 8), u32(kAccent));
+        else dl->AddRectFilled(ImVec2(rx, y + 6), ImVec2(rx + 2.5f, y + ih - 8), u32(kAccent));
       }
       const ImU32 c = act ? u32(kAccent) : hov ? u32(kInk) : u32(kMuted);
       const float cx = a.x + sz.x / 2, isz = horiz ? 17.0f : ih * 0.42f;
@@ -181,15 +225,15 @@ void App::ui_rail() {
     return y;
   };
   if (horiz) {
-    float x = draw_items(top, 56);
+    float x = draw_items(top, 66);
     dl->AddLine(ImVec2(x + 3, ry + 12), ImVec2(x + 3, ry + h - 12), u32(kLine));
     x = draw_items(mid, x + 6);
     draw_items(bottom, std::max(x + 4, W - ih * float(bottom.size()) - 6));
   } else {
-    float y = draw_items(top, 58);
+    float y = draw_items(top, ry + 76);
     dl->AddLine(ImVec2(rx + 14, y + 4), ImVec2(rx + 46, y + 4), u32(kLine));
     y = draw_items(mid, y + 8);
-    draw_items(bottom, std::max(y + 4, h - ih * float(bottom.size()) - 6));
+    draw_items(bottom, std::max(y + 4, ry + h - ih * float(bottom.size()) - 6));
   }
   block_window();
   ImGui::End();
@@ -253,22 +297,60 @@ void App::ui_side() {
     dl->AddLine(ImVec2(ex, y), ImVec2(ex, y + sh), u32(kLine));
   }
   const bool with_search = !layout_.search.on, with_dock = !layout_.layers.on;
-  const float search_h = with_search ? 79 : 0;
+  // the website's Search · Topics sheet heads the panel while nothing else is open (parts 1, 41)
+  const bool home_sheet = with_search && panel_ == Panel::None && cards_.back().kind == Card::Home && kept_.empty() && !query_[0];
+  const float grip_h = floating ? 0.0f : 16.0f, head_h = home_sheet ? 22.0f : 0.0f;
+  const float search_h = with_search ? grip_h + head_h + (home_sheet ? 52.0f : 79.0f) : 0.0f;
   // the On the map dock folds to its header while a panel needs the height (short windows), or
   // whenever the user folds it
-  if (panel_ != dock_panel_) {
+  // (the website folds it while any card or panel is open: part 9; click the header to unfold)
+  const std::string card_key = cards_.back().kind == Card::Home ? std::string() : std::to_string(int(cards_.back().kind)) + cards_.back().id;
+  if (panel_ != dock_panel_ || card_key != dock_card_) {
     dock_panel_ = panel_;
+    dock_card_ = card_key;
     dock_force_open_ = false;
   }
-  const bool auto_fold = panel_ != Panel::None && sh < 860 && panel_ != Panel::Filter;
+  const bool auto_fold = (panel_ != Panel::None && panel_ != Panel::Filter) || (panel_ == Panel::None && !card_key.empty());
   dock_folded_now_ = dock_fold_ || (auto_fold && !dock_force_open_);
   // open: tall enough for the rows on the map (header, tabs and base row are 132 px), at most 42% of the window
   const float dock_max = std::clamp(sh * (sh < 860 ? 0.36f : 0.42f), 230.0f, 330.0f);
   const float dock_h = !with_dock ? 0.0f
                        : dock_folded_now_ ? 40.0f
                                           : std::clamp(132.0f + dock_rows_used_ + 8.0f, std::min(190.0f, dock_max), dock_max);
+  if (!floating) {
+    // "⋮⋮ PANEL": drag the panel off to float it, or to the other side (website part 41)
+    ImGui::SetCursorScreenPos(ImVec2(x + w / 2 - 40, y));
+    ImGui::InvisibleButton("##pgrip", ImVec2(80, grip_h));
+    const bool gh = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 6)) panel_drag_ = true;
+    if (ImGui::IsItemDeactivated() && panel_drag_) {
+      panel_drag_ = false;
+      const ImVec2 m = ImGui::GetIO().MousePos;
+      if (m.x > float(cam_.w) - 120) layout_command("DOCK", "panel right");
+      else if (m.x < 120) layout_command("DOCK", "panel left");
+      else {
+        layout_.side_f = WinRect{true, m.x - side_w() / 2, std::max(0.0f, m.y - 10), side_w(), H - top - 100};
+        layout_command("DOCK", "panel float");
+      }
+    }
+    if (gh) ImGui::SetTooltip("Drag to float the panel or move it to the other side \xc2\xb7 DOCK panel");
+    const ImU32 gc = gh ? u32(kInk) : u32(kMuted);
+    const float gx = x + w / 2 - 22;
+    for (int i = 0; i < 2; ++i)
+      for (int j = 0; j < 3; ++j) dl->AddCircleFilled(ImVec2(gx + 4.0f * float(i), y + 4 + 3.6f * float(j)), 0.9f, gc);
+    dl->AddText(font_mono_, 9, ImVec2(gx + 12, y + 2), gc, "PANEL");
+  }
+  if (home_sheet) {
+    const float hy = y + grip_h;
+    dl->AddText(font_mono_, 10.5f, ImVec2(x + 12, hy + 6), u32(kMuted), "SEARCH \xc2\xb7 TOPICS");
+    ImGui::SetCursorScreenPos(ImVec2(x + w - 30, hy + 2));
+    if (ImGui::InvisibleButton("##fsearchbtn", ImVec2(20, 20))) layout_command("FLOAT", "search");
+    const bool hv = ImGui::IsItemHovered();
+    if (hv) ImGui::SetTooltip("Float Search \xc2\xb7 Topics as its own window");
+    icons::draw(dl, icons::Id::Windows, ImVec2(x + w - 20, hy + 12), 12, hv ? u32(kInk) : u32(kMuted), 1.3f);
+  }
   if (with_search) {
-    ui_search(x, y, w);
+    ui_search(x, y + grip_h + head_h - (home_sheet ? 8.0f : 0.0f), w, !home_sheet);
     dl->AddLine(ImVec2(x, y + search_h), ImVec2(x + w, y + search_h), u32(kLine));
   }
   ui_main(x, y + search_h + (with_search ? 1 : 0), w, sh - search_h - dock_h - 1);
@@ -298,7 +380,7 @@ void App::ui_side() {
   ImGui::PopStyleVar();
 }
 
-void App::ui_search(float x, float y, float w) {
+void App::ui_search(float x, float y, float w, bool asof_line) {
   auto* dl = ImGui::GetWindowDrawList();
   const float bx = x + 14, by = y + 12, bw = w - 28, bh = 34;
   ImGui::SetCursorScreenPos(ImVec2(bx, by));
@@ -322,7 +404,7 @@ void App::ui_search(float x, float y, float w) {
   dl->AddRect(k0, k1, u32(kLine), 3);
   dl->AddText(font_mono_, 10, ImVec2(k0.x + 4, k0.y + 1), u32(kMuted), "/");
   const std::string asof = "Data as of " + version_.value("data_as_of", std::string("25 Nov 2026")) + " \xc2\xb7 press / to search";
-  dl->AddText(font_mono_, 11, ImVec2(bx, by + bh + 9), u32(kMuted), asof.c_str());
+  if (asof_line) dl->AddText(font_mono_, 11, ImVec2(bx, by + bh + 9), u32(kMuted), asof.c_str());
 
   if (enter && query_[0]) {
     const std::string line = query_;
@@ -544,7 +626,7 @@ void App::ui_main(float x, float y, float w, float h) {
       case Panel::None: break;
     }
   } else {
-    if (!layout_.search.on) ui_fact();
+    // the fact steps aside while a card is open (website part 45)
     if (!kept_.empty()) ui_kept();
     Card& c = cards_.back();
     switch (c.kind) {
@@ -863,8 +945,8 @@ void App::ui_crumb() {
 void App::ui_controls() {
   const float s = 36, x = free_right() - s - 12;
   float y = float(cam_.h) - kStatusH - 14 - s;
-  ImGui::SetNextWindowPos(ImVec2(x, y - 4 * s - 22));
-  ImGui::SetNextWindowSize(ImVec2(s, 5 * s + 22));
+  ImGui::SetNextWindowPos(ImVec2(x, y - 4 * s - 28));
+  ImGui::SetNextWindowSize(ImVec2(s, 5 * s + 28));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
   ImGui::Begin("##ctrls", nullptr, kFixed);
@@ -885,19 +967,25 @@ void App::ui_controls() {
     if (hov) ImGui::SetTooltip("%s", tip);
     return click && enabled;
   };
-  const float y0 = y - 3 * s - 14;
-  if (button("##maptg", y0 - s - 8, icons::Id::Layers, nullptr, "Map layers: quick on and off", true)) quick_open_ = !quick_open_;
-  if (quick_open_) dl->AddRect(ImVec2(x, y0 - s - 8), ImVec2(x + s, y0 - 8), u32(kAccent), 4, 0, 1.5f);
+  // the website's order, top to bottom: 3D, +, -, Home, then the MAP toggles button at the foot
+  const float y0 = y - 4 * s - 28;
   if (button("##3d", y0, icons::Id::Cube, cam_.pitch > 1 ? "2D" : "3D", "Tilt the map (3D); Ctrl+drag to tilt by hand", true))
     pitch_target_ = cam_.pitch > 1 ? 0 : 50;
-  if (button("##zi", y0 + s + 14, icons::Id::Plus, nullptr, "Zoom in (+)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::min(16.0, cam_.zoom + 1)};
-  if (button("##zo", y0 + 2 * s + 14, icons::Id::Minus, nullptr, "Zoom out (-)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::max(3.0, cam_.zoom - 1)};
-  if (button("##home", y0 + 3 * s + 14, icons::Id::Home, nullptr, "Whole country (Home)", true)) fly_to(25.2, -28.8, 5.4);
+  if (button("##zi", y0 + s + 8, icons::Id::Plus, nullptr, "Zoom in (+)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::min(16.0, cam_.zoom + 1)};
+  if (button("##zo", y0 + 2 * s + 8, icons::Id::Minus, nullptr, "Zoom out (-)", true)) fly_ = Fly{glfwGetTime(), 0.25, cam_, cam_.cx, cam_.cy, std::max(3.0, cam_.zoom - 1)};
+  if (button("##home", y0 + 3 * s + 16, icons::Id::Home, nullptr, "Whole country (Home)", true)) fly_to(25.2, -28.8, 5.4);
+  const float my = y0 + 4 * s + 24;
+  if (button("##maptg", my, icons::Id::Layers, nullptr, "Map: quick toggles for terrain, borders, plots, water and streets", true)) {
+    quick_open_ = !quick_open_;
+    settings_->data()["quick"] = quick_open_;
+    if (opt_.screenshot.empty()) settings_->save();
+  }
+  if (quick_open_) dl->AddRect(ImVec2(x, my), ImVec2(x + s, my + s), u32(kAccent), 4, 0, 1.5f);
   block_window();
   ImGui::End();
   ImGui::PopStyleColor();
   ImGui::PopStyleVar();
-  if (quick_open_) ui_quick(x, y0 - s - 8);
+  if (quick_open_) ui_quick(x, my);
 }
 
 void App::ui_status() {
@@ -923,6 +1011,19 @@ void App::ui_status() {
   char zb[16];
   std::snprintf(zb, sizeof zb, "z%.1f", cam_.zoom);
   text(zb, u32(kMuted));
+  // where the mouse is
+  {
+    const ImVec2 m = ImGui::GetIO().MousePos;
+    std::string c = "\xe2\x80\x94";
+    if (!ImGui::GetIO().WantCaptureMouse && m.x > free_left() && m.x < free_right() && m.y > free_top() && m.y < free_bottom()) {
+      double wx, wy;
+      cam_.to_world(m.x, m.y, wx, wy);
+      char b[48];
+      std::snprintf(b, sizeof b, "%.4f, %.4f", geo::lat_of(wy), geo::lon_of(wx));
+      c = b;
+    }
+    text(c, u32(kMuted));
+  }
   // scale bar: a round distance about 70 to 140 px long
   {
     double wx, wy;
@@ -952,17 +1053,59 @@ void App::ui_status() {
     }
   }
   if (measuring_) text("MEASURE \xc2\xb7 click to add points, Esc ends", u32(kWarn), 22);
-  // right side: hints, clock, sources
+  // the last command (website part 51)
+  if (!history_.empty()) text(history_.back().substr(0, 28), u32(kFaint), 22);
+  // right side, as on the website: hints, F-keys, LIVE, the SAST clock and the data dates (click for sources)
+  const std::time_t t = std::time(nullptr) + 2 * 3600;  // SAST is UTC+2 all year
+  std::tm g{};
+#ifdef _WIN32
+  gmtime_s(&g, &t);
+#else
+  gmtime_r(&t, &g);
+#endif
   char clock[32];
-  const std::time_t t = std::time(nullptr);
-  std::strftime(clock, sizeof clock, "%H:%M", std::localtime(&t));
-  std::string packs;
-  if (version_.contains("packs"))
-    for (const auto& [k, v] : version_["packs"].items()) packs += (packs.empty() ? "" : " \xc2\xb7 ") + k + " " + v.get<std::string>();
-  const std::string right = "right-click: what is here \xc2\xb7 N: find \xc2\xb7 ? keys     " + std::string(clock) + "     " +
-                            (packs.empty() ? "no packs" : packs) + " \xc2\xb7 " + vk_->device_name();
-  const float rw = font_mono_->CalcTextSizeA(fs, FLT_MAX, 0, right.c_str()).x;
-  if (x + 20 < w - rw - 14) dl->AddText(font_mono_, fs, ImVec2(w - rw - 14, ty), u32(kMuted), right.c_str());
+  std::strftime(clock, sizeof clock, "SAST %H:%M", &g);
+  const std::string src = "OSM 24 Nov 2026 \xc2\xb7 IEC 2026 \xc2\xb7 GV2025 \xc2\xb7 sources \xe2\x80\xba";
+  const auto tw = [&](const std::string& s2) { return font_mono_->CalcTextSizeA(fs, FLT_MAX, 0, s2.c_str()).x; };
+  float rx = w - 14 - tw(src);
+  const ImVec2 sa(rx - 4, y + 4), sb(w - 8, y + kStatusH - 4);
+  const bool src_hov = ImGui::IsMouseHoveringRect(sa, sb, false);
+  if (src_hov) dl->AddRect(sa, sb, u32(kLine), 3);
+  dl->AddText(font_mono_, fs, ImVec2(rx, ty), src_hov ? u32(kInk) : u32(kMuted), src.c_str());
+  if (src_hov && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) sources_open_ = !sources_open_;
+  rx -= tw(clock) + 18;
+  dl->AddText(font_mono_, fs, ImVec2(rx, ty), u32(kMuted), clock);
+  const bool live = planes_.on || ships_.on;
+  rx -= tw("LIVE") + 30;
+  dl->AddCircleFilled(ImVec2(rx + 3, ty + 7), 3.5f, live ? u32(kOk) : u32(kFaint));
+  dl->AddText(font_mono_, fs, ImVec2(rx + 11, ty), live ? u32(kInk) : u32(kMuted), "LIVE");
+  // F-keys: keys in ink, words muted
+  static const std::pair<const char*, const char*> fk[] = {{"F1", "help"}, {"F2", "layers"}, {"F3", "filters"}, {"F4", "list"},
+                                                           {"F5", "live"}, {"F10", "watch \xc2\xb7"}, {":", "command"}};
+  float fw = 0;
+  for (const auto& [k, v] : fk) fw += tw(k) + tw(v) + 14;
+  if (rx - fw - 20 > x) {
+    float fx = rx - fw - 20;
+    for (const auto& [k, v] : fk) {
+      dl->AddText(font_mono_, fs, ImVec2(fx, ty), u32(kInk), k);
+      fx += tw(k) + 6;
+      dl->AddText(font_mono_, fs, ImVec2(fx, ty), u32(kMuted), v);
+      fx += tw(v) + 8;
+    }
+    rx -= fw + 20;
+  }
+  // the hint takes what room is left, cut with an ellipsis
+  std::string hint = "right-click: what is here \xc2\xb7 R: trace \xc2\xb7 ? keys";
+  const float room = rx - 20 - x;
+  if (room > 60) {
+    while (hint.size() > 4 && tw(hint) > room) {
+      hint.pop_back();
+      while (!hint.empty() && (static_cast<unsigned char>(hint.back()) & 0xC0) == 0x80) hint.pop_back();
+      if (!hint.empty() && (static_cast<unsigned char>(hint.back()) & 0x80)) hint.pop_back();
+    }
+    if (hint.size() < 47) hint += "\xe2\x80\xa6";
+    dl->AddText(font_mono_, fs, ImVec2(rx - 20 - tw(hint), ty), u32(kMuted), hint.c_str());
+  }
   block_window();
   ImGui::End();
   ImGui::PopStyleColor();

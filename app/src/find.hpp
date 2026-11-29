@@ -121,6 +121,7 @@ struct RankDef {
   const char* label;
   bool needs_data;  // false: from the drawn grid (subs, plants)
   bool ascending;
+  const char* group = "Facilities";  // the website's grouped Rank menu: Municipalities, Wards, Suburbs, Facilities
 };
 const std::vector<RankDef>& rank_defs();
 struct RankRow {

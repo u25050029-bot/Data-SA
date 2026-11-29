@@ -254,75 +254,82 @@ void App::kv_wrap(const char* k, const std::string& v, bool part) {
 // ------------------------------------------------------------------ cards
 
 void App::ui_home() {
-  const layers::Topic* t = nullptr;
-  for (const auto& x : layers::topics())
-    if (lstate_.topic == x.id) t = &x;
-  if (!t) t = &layers::topics().front();
-  card_head("TOPIC", kAccent, (std::string("KEY ") + t->key).c_str(), t->name, t->blurb, "");
-  // what the topic put on the map
-  int drawn = 0, waiting = 0;
-  for (const auto& id : lstate_.on) (avail_.count(id) ? drawn : waiting)++;
-  ImGui::Spacing();
-  ImGui::PushTextWrapPos(0);
-  if (waiting)
-    ImGui::TextColored(col(kWarn), "%d of %d layers in this topic need their data packs, which come with milestone B.", waiting,
-                       drawn + waiting);
-  ImGui::PopTextWrapPos();
-  fn_strip({"FIND", "RANK", "CMP", "AREAS", "HIST", "SAVE", "PNG"});
+  // the website's Search · Topics sheet: topic chips, the fact of the day and Start here
+  ui_topic_chips();
+  if (kept_.empty()) ui_fact();
+  ui_start_here();
+}
 
-  // short windows: the topics fold into one picker so the topic's key and lists keep the height
-  if (cam_.h < 860 && std::string(t->id) != "start") {
-    ImGui::Spacing();
-    ImGui::SetNextItemWidth(-1);
-    const std::string cur = std::string("Topic: ") + t->key + " " + t->name;
-    if (ImGui::BeginCombo("##topic", cur.c_str())) {
-      for (const auto& tp : layers::topics())
-        if (ImGui::Selectable((std::string(tp.key) + "  " + tp.name).c_str(), lstate_.topic == tp.id)) set_topic(tp.id);
-      ImGui::EndCombo();
-    }
-    ui_topic_key(*t);
-    return;
-  }
-  section(font_mono_, "TOPICS");
-  ImGui::PushFont(font_mono_);
-  float x = 0;
+// The ten topic chips in a box (website part 1): Overview, Grid, Elections, ...
+void App::ui_topic_chips() {
+  static const std::pair<const char*, const char*> shortn[] = {{"start", "Overview"}, {"grid", "Grid"},     {"vote", "Elections"},
+                                                               {"water", "Water"},    {"prop", "Property"}, {"land", "Farms"},
+                                                               {"places", "Places"},  {"move", "Travel"},   {"nature", "Nature"},
+                                                               {"risk", "Hazards"}};
+  auto* dl = ImGui::GetWindowDrawList();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
   const float avail = ImGui::GetContentRegionAvail().x;
+  ImGui::SetCursorScreenPos(ImVec2(p.x + 1, p.y + 1));
+  ImGui::BeginGroup();
+  float x = 0;
   for (const auto& tp : layers::topics()) {
-    const std::string label = std::string(tp.key) + " " + tp.name;
-    const float bw = ImGui::CalcTextSize(label.c_str()).x + 14;
-    if (x > 0 && x + bw > avail) x = 0;
+    const char* nm = tp.name;
+    for (const auto& [id, n] : shortn)
+      if (std::string(tp.id) == id) nm = n;
+    const float bw = font_small_->CalcTextSizeA(13, FLT_MAX, 0, nm).x + 18;
+    if (x > 0 && x + bw > avail - 4) x = 0;
     else if (x > 0) ImGui::SameLine(0, 4);
     x += bw + 4;
-    if (chip(label.c_str(), lstate_.topic == tp.id, ImVec2(bw, 24))) set_topic(tp.id);
+    ImGui::PushFont(font_small_);
+    const std::string id = std::string(nm) + "##tc" + tp.id;
+    if (chip(id.c_str(), lstate_.topic == tp.id, ImVec2(bw, 26))) set_topic(tp.id);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (%s)", tp.blurb, tp.key);
+    ImGui::PopFont();
+  }
+  ImGui::EndGroup();
+  const float bottom = ImGui::GetItemRectMax().y + 2;
+  dl->AddRect(ImVec2(p.x - 1, p.y - 1), ImVec2(p.x + avail, bottom), u32(kLine), 4);
+  ImGui::SetCursorScreenPos(ImVec2(p.x, bottom + 14));
+  ImGui::Dummy(ImVec2(avail, 0));
+}
+
+// "Start here" (website part 2): four steps, Got it hides it for good
+void App::ui_start_here() {
+  if (settings_->data().value("start_seen", false)) return;
+  auto* dl = ImGui::GetWindowDrawList();
+  const float w = ImGui::GetContentRegionAvail().x;
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::SetCursorScreenPos(ImVec2(p.x + 12, p.y + 10));
+  ImGui::PushFont(font_head_);
+  ImGui::TextUnformatted("Start here");
+  ImGui::PopFont();
+  static const char* steps[] = {"Pick a topic above, or search any place, plot or substation.",
+                                "Click anything on the map for its card and what you can do with it.",
+                                "Right-click any spot for everything we hold there.",
+                                "Press N to find municipalities that meet your conditions, and compare them."};
+  ImGui::PushFont(font_small_);
+  for (int i = 0; i < 4; ++i) {
+    const ImVec2 q = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(p.x + 16, q.y + 2));
+    ImGui::TextColored(col(kMuted), "%d.", i + 1);
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + 30, q.y + 2));
+    ImGui::PushTextWrapPos(p.x + w - 12 - ImGui::GetWindowPos().x);
+    ImGui::TextColored(col(kMuted), "%s", steps[i]);
+    ImGui::PopTextWrapPos();
   }
   ImGui::PopFont();
-
-  if (std::string(t->id) != "start") {
-    ui_topic_key(*t);
-    return;
+  ImGui::SetCursorScreenPos(ImVec2(p.x + 12, ImGui::GetCursorScreenPos().y + 6));
+  ImGui::PushFont(font_mono_);
+  if (chip("Got it", false, ImVec2(70, 24))) {
+    settings_->data()["start_seen"] = true;
+    if (opt_.screenshot.empty()) settings_->save();
   }
-  section(font_mono_, "START FROM");
-  const json* za = area_data("ZA");
-  if (ImGui::Selectable("South Africa")) open_area("ZA");
-  if (za && za->contains("children")) {
-    for (const auto& c : (*za)["children"]) {
-      const std::string id = c["id"], name = c["name"];
-      const ImVec2 p = ImGui::GetCursorScreenPos();
-      if (ImGui::Selectable(("   " + name + "##" + id).c_str())) open_area(id);
-      if (c["metrics"].contains("pop_est")) {
-        const std::string v = fmt_num(c["metrics"]["pop_est"].get<double>()) + " people";
-        const float vw = font_mono_->CalcTextSizeA(11.5f, FLT_MAX, 0, v.c_str()).x;
-        ImGui::GetWindowDrawList()->AddText(font_mono_, 11.5f, ImVec2(p.x + ImGui::GetContentRegionAvail().x - vw, p.y + 2),
-                                            u32(kMuted), v.c_str());
-      }
-    }
-  }
-  ImGui::Spacing();
-  ImGui::PushTextWrapPos(0);
-  ImGui::TextColored(col(kFaint),
-                     "Click the map to open a place, right-click for what is here. Type a name or a command in the search box: "
-                     "\"GO soweto\", \"apollo DES\", \"ADD dams\".");
-  ImGui::PopTextWrapPos();
+  ImGui::PopFont();
+  const float bottom = ImGui::GetCursorScreenPos().y + 6;
+  dl->AddRect(p, ImVec2(p.x + w, bottom), u32(kInk, 0.55f), 4);
+  ImGui::SetCursorScreenPos(ImVec2(p.x, bottom + 10));
+  ImGui::Dummy(ImVec2(w, 0));
 }
 
 // A topic's own card body: what the colours mean, and for the grid what is in view, in place of the
@@ -507,6 +514,19 @@ void App::ui_area(const std::string& id) {
     close_top();
     return;
   }
+  {  // the website's own municipality and ward cards (app_webcard.cpp)
+    double lon = 0, lat = 0;
+    if (!ward_pos(id, lon, lat) && fdata_)
+      if (const auto* m = fdata_->muni(id)) {
+        lon = (m->bb[0] + m->bb[2]) / 2;
+        lat = (m->bb[1] + m->bb[3]) / 2;
+      }
+    if (ui_webcard(id, lon, lat)) return;
+    if (webcards_req_.valid() && !areas_.count(id) && id.size() == 8) {
+      ImGui::TextColored(col(kMuted), "Loading the ward ...");
+      return;
+    }
+  }
   auto it = areas_.find(id);
   if (it == areas_.end()) {
     ImGui::TextColored(col(kMuted), "Loading %s ...", id.c_str());
@@ -611,6 +631,7 @@ void App::ui_facility(Card& c) {
   if (p.contains("layer")) {
     // a feature of a website layer: tag from its group, kind from the layer
     std::string lid = p["layer"].get<std::string>();
+    if (lid == "wards" && p.contains("id") && p["id"].is_string() && ui_webcard(p["id"].get<std::string>(), c.lon, c.lat)) return;
     if (lid == "parcel") {
       // a plot: the cadastre and, where a roll matched, its value (no owner details anywhere)
       const auto* g = layers::group("prop");
@@ -999,15 +1020,24 @@ void App::ui_panel_find() {
     panel_ = Panel::None;
     return;
   }
-  static const char* const heads[3][3] = {{"FIND", "KEY N", "Find places where ..."},
-                                          {"RANK", "SHIFT N", "Rank what's in view"},
-                                          {"CMP", "TYPE CMP", "Compare municipalities"}};
-  card_head(heads[find_tab_][0], kAccent, heads[find_tab_][1], heads[find_tab_][2], "", "");
+  static const char* const heads[3][2] = {{"FIND \xc2\xb7 KEY N", "Find places where ..."},
+                                          {"RANK \xc2\xb7 SHIFT N", "Rank what is in view"},
+                                          {"COMPARE \xc2\xb7 TYPE CMP", "Compare side by side"}};
+  if (!in_kept_) {
+    ImGui::PushFont(font_mono_);
+    ImGui::TextColored(col(kMuted), "%s", heads[find_tab_][0]);
+    ImGui::PopFont();
+    ImGui::PushFont(font_title_);
+    ImGui::TextUnformatted(heads[find_tab_][1]);
+    ImGui::PopFont();
+    ImGui::Spacing();
+  }
   ImGui::PushFont(font_mono_);
   {
     const float tw = (ImGui::GetContentRegionAvail().x - 8) / 3;
-    const std::string cl = "Compare" + (cmp_.empty() ? std::string() : " " + std::to_string(cmp_.size()));
-    const char* labels[3] = {"Find", "Rank", cl.c_str()};
+    const size_t nc = cmp_.size() + cmp_wards_.size();
+    const std::string cl = "Compare" + (nc == 0 ? std::string() : " " + std::to_string(nc));
+    const char* labels[3] = {"Find where\xe2\x80\xa6", "Rank", cl.c_str()};
     for (int i = 0; i < 3; ++i) {
       if (i) ImGui::SameLine(0, 4);
       if (chip(labels[i], find_tab_ == i, ImVec2(tw, 26))) find_tab_ = i;
@@ -1033,74 +1063,7 @@ void App::ui_panel_find() {
   };
 
   if (find_tab_ == 1) {
-    // Rank: the website's RANK list; substations and power stations come from the drawn grid
-    const auto& defs = find::rank_defs();
-    const find::RankDef* cur = &defs[0];
-    // nothing chosen yet: rank municipalities unless the grid is on the map
-    const std::string want = !rank_key_.empty() ? rank_key_ : lstate_.shows("subs") ? "subs" : "mpop";
-    for (const auto& d : defs)
-      if (want == d.k) cur = &d;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##rank", cur->label)) {
-      for (const auto& d : defs)
-        if (ImGui::Selectable(d.label, cur == &d)) {
-          rank_key_ = d.k;
-          if (opt_.screenshot.empty()) {
-            settings_->data()["rank"] = rank_key_;
-            settings_->save();
-          }
-        }
-      ImGui::EndCombo();
-    }
-    std::vector<Row> rows;
-    if (!cur->needs_data) {
-      rows = rows_in_view(cur->k);
-    } else if (fdata_) {
-      double x0, y0, x1, y1;
-      cam_.to_world(side_width(), 0, x0, y0);
-      cam_.to_world(cam_.w, cam_.h - kStatusH, x1, y1);
-      const double b[4] = {geo::lon_of(x0), geo::lat_of(y1), geo::lon_of(x1), geo::lat_of(y0)};
-      for (const auto& r : find::rank(*fdata_, cur->k, b)) {
-        Row w;
-        w.name = r.name;
-        w.value = r.value;
-        w.sub = r.sub;
-        w.x = cur->ascending ? 0 : r.x;  // no bars when lowest comes first
-        w.colour = r.colour;
-        w.lon = r.lon;
-        w.lat = r.lat;
-        w.area = r.area;
-        rows.push_back(std::move(w));
-      }
-    }
-    ImGui::PushFont(font_mono_);
-    section(font_mono_, ("IN VIEW \xc2\xb7 " + std::to_string(rows.size())).c_str());
-    if (!rows.empty()) {  // CSV sits at the right end of the heading
-      ImGui::SameLine(ImGui::GetContentRegionMax().x - 44);
-      ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 3);
-      if (chip("CSV", false, ImVec2(44, 20))) copy_csv(rows);
-    }
-    ImGui::PopFont();
-    if (cur->needs_data && !fdata_) ImGui::TextColored(col(kFaint), "Needs the Find data pack (find.json).");
-    else if (rows.empty()) {
-      ImGui::PushTextWrapPos(0);
-      const bool grid_on = lstate_.shows("subs") || lstate_.shows("plants");
-      ImGui::TextColored(col(kFaint), "%s", cur->needs_data ? "Nothing of this kind in view. Zoom out or pan."
-                                            : grid_on ? "Nothing drawn in view yet. Zoom in to a province or a city."
-                                                      : "This ranks what the map draws, and the grid is not on the map.");
-      ImGui::PopTextWrapPos();
-      if (!cur->needs_data) {
-        ImGui::Spacing();
-        ImGui::PushFont(font_mono_);
-        if (!grid_on && chip("Put the grid on", false, ImVec2(130, 26))) set_topic("grid");
-        if (!grid_on) ImGui::SameLine(0, 6);
-        if (chip("Rank municipalities instead", false, ImVec2(210, 26))) rank_key_ = "mpop";
-        ImGui::PopFont();
-      }
-    }
-    if (!rows.empty()) rows_list(rows, "rank", -24);
-    else ImGui::Dummy(ImVec2(0, std::max(0.0f, ImGui::GetContentRegionAvail().y - 24)));
-    ImGui::TextColored(col(kFaint), "The list follows the map as you pan and zoom.");
+    ui_rank();
     return;
   }
 

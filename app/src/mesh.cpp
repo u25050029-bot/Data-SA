@@ -235,6 +235,20 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
         const auto c = style::muni_fill(ms.fill, f);
         add_polygon(f, c ? c->packed() : nodata, out.fill);
         outline(f, 0.35f, style::muni_border().packed(), 5.2f, out.lines);
+        const std::string mid = f.str("id");
+        if (!ms.muni_col.empty()) {
+          // COL: the website's choropleth over the base, grey where there is no figure
+          const auto it = ms.muni_col.find(mid);
+          add_polygon(f, it != ms.muni_col.end() ? it->second : style::Rgba{120, 130, 140, 90}.packed(), out.fill);
+          outline(f, 0.3f, style::Rgba{10, 14, 18, 160}.packed(), 0, out.lines);
+        }
+        if (!ms.sel_muni.empty() && mid == ms.sel_muni) {
+          auto a = style::accent();
+          a.a = 45;
+          add_polygon(f, a.packed(), out.fill);
+          a.a = 255;
+          outline(f, 1.3f, a.packed(), 0, out.lines);
+        }
         if (ms.find_on) {
           // with the lines so the shade covers every pack's fills and images (the website's findpass layer)
           if (ms.find_pass.count(f.str("id"))) {
@@ -290,6 +304,13 @@ void build(const std::string& pack, const mvt::Tile& tile, const layers::MapStyl
         return c.packed();
       };
       for (const auto& f : l->features) {
+        if (!ms.sel_ward.empty() && e.layer == "wards" && f.type == mvt::GeomType::Polygon && f.str("id") == ms.sel_ward) {
+          auto a = style::accent();
+          a.a = 45;
+          add_polygon(f, a.packed(), out.fill);
+          a.a = 255;
+          outline(f, 1.3f, a.packed(), 0, out.lines);
+        }
         if (e.mode == layers::Extra::Auto && f.num("rgb")) {
           web_feature(e, f, z, out);
           continue;

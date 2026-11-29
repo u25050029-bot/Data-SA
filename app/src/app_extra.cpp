@@ -215,7 +215,7 @@ std::string App::current_muni_code() const {
   if (c.kind != Card::Area || panel_ != Panel::None) return {};
   auto it = areas_.find(c.id);
   const std::string k = it != areas_.end() ? it->second.value("kind", "") : "";
-  if (k == "PROV" || k == "COUNTRY" || k == "WARD") return {};
+  if (k == "PROV" || k == "COUNTRY" || k == "WARD" || c.id.size() == 8) return {};
   return c.id;
 }
 
@@ -231,6 +231,10 @@ void App::cmp_add(const std::string& code) {
 }
 
 void App::ui_compare() {
+  if (!cmp_wards_.empty()) {
+    ui_compare_wards();
+    return;
+  }
   if (!fdata_) {
     ImGui::TextColored(col(kFaint), "Loading the municipal figures ...");
     return;
@@ -247,7 +251,21 @@ void App::ui_compare() {
   }
   ImGui::PushFont(font_mono_);
   section(font_mono_, (std::to_string(ms.size()) + (ms.size() > 1 ? " MUNICIPALITIES" : " MUNICIPALITY")).c_str());
-  ImGui::SameLine(ImGui::GetContentRegionAvail().x - 100);
+  ImGui::SameLine(ImGui::GetContentRegionAvail().x - 150);
+  if (chip("Copy", false, ImVec2(44, 20))) {
+    // tab-separated for Excel (website part 32)
+    std::string t = "Measure";
+    for (const auto* m : ms) t += "\t" + m->name;
+    t += "\n";
+    for (const auto& r : find::compare(ms)) {
+      t += r.label;
+      for (const auto& c : r.cells) t += "\t" + c;
+      t += "\n";
+    }
+    ImGui::SetClipboardText(t.c_str());
+    toast("Compare table copied for Excel");
+  }
+  ImGui::SameLine(0, 4);
   if (chip("CSV", false, ImVec2(44, 20))) {
     ImGui::SetClipboardText(find::compare_csv(ms).c_str());
     toast("Compare table copied as CSV");

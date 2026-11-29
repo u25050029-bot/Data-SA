@@ -134,7 +134,7 @@ const std::vector<Def>& catalogue() {
 
 const std::vector<Topic>& topics() {
   static const std::vector<Topic> t = {
-      {"start", "START", "Overview", "1", {"munis"}, "The country with nothing coloured. Pick a topic, search, or add layers."},
+      {"start", "START", "Overview", "1", {"munis", "parcels"}, "The country with nothing coloured. Pick a topic, search, or add layers."},
       {"grid", "GRID", "Power and grid", "2", {"plants", "subs", "trafos", "lines", "zones"},
        "Power lines by voltage, substations and power stations."},
       {"vote", "VOTE", "Votes and people", "3", {"c:ward", "c:muni", "wards", "munis"},

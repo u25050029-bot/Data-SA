@@ -131,11 +131,14 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
     rank_key_ = sd.value("rank", rank_key_);
     if (sd.contains("layout")) layout_from(sd["layout"]);
     find_float_open_ = layout_.find.on;
+    quick_open_ = sd.value("quick", true);
     fact_hidden_ = sd.value("fact_off", -1L) == long((std::time(nullptr) + 2 * 3600) / 86400);
     if (sd.contains("layer_opts") && sd["layer_opts"].is_object())
       for (const auto& [k, v] : sd["layer_opts"].items())
         if (v.is_string()) lstate_.opts[k] = v.get<std::string>();
     lstate_.year = std::clamp(sd.value("year", 2026), 1950, 2030);
+    col_key_ = sd.value("col", std::string());
+    fn_more_ = sd.value("fn_more", false);
     if (sd.contains("live") && sd["live"].is_object()) {
       planes_.on = sd["live"].value("planes", false);
       ships_.on = sd["live"].value("ships", false);
@@ -614,10 +617,12 @@ App::JsonFuture App::fetch(const std::string& path) {
 
 void App::poll_async() {
   poll_extras();
+  poll_webcards();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     if (auto j = fdata_req_.get()) {
       try {
         fdata_ = find::parse(*j);
+        if (!col_key_.empty()) set_col(col_key_);
         set_rules(rules_);
         set_filter(filter_);  // provinces need the municipality list
         if (!find_toast_.empty()) toast(find_toast_ + ": " + std::to_string(fpass_.size()) + " municipalities match");
@@ -703,6 +708,16 @@ layers::MapStyle App::map_style_now() const {
   ms.find_on = fdata_ && !rules_.empty();
   if (ms.find_on) ms.find_pass = fpass_;
   ms.filter = filter_;
+  ms.muni_col = col_map_;
+  // the open card's place, or the ranked row under the pointer, lit as on the website
+  if (!rank_hover_.empty()) ms.sel_muni = rank_hover_;
+  else if (!rank_hover_ward_.empty()) ms.sel_ward = rank_hover_ward_;
+  else if (!cards_.empty()) {
+    const Card& c = cards_.back();
+    if (c.kind == Card::Area) (c.id.size() == 8 ? ms.sel_ward : ms.sel_muni) = c.id;
+    else if (c.kind == Card::Facility && c.props.value("layer", "") == "wards" && c.props.contains("id") && c.props["id"].is_string())
+      ms.sel_ward = c.props["id"].get<std::string>();
+  }
   ms.extrude = cam_.pitch > 5;  // buildings stand up once the map is tilted, as on the website
   // ward filters: municipal winners under the wards would show through where wards are hidden
   if (filter_.vote_on() && lstate_.shows("c:ward") && !lstate_.shows("c:muni")) ms.fill = style::Topic::Overview;
@@ -909,6 +924,7 @@ bool App::subject_pos(double& lon, double& lat) const {
       lat = (b[1].get<double>() + b[3].get<double>()) / 2;
       return true;
     }
+    if (ward_pos(c.id, lon, lat)) return true;
     // not loaded yet: the Find data has every municipality's outline
     if (fdata_)
       if (const auto* m = fdata_->muni(c.id)) {
@@ -1041,6 +1057,8 @@ void App::save_settings() {
                    {"provinces", lstate_.provinces}, {"street_names", lstate_.street_names}};
   d["layer_opts"] = lstate_.opts;
   d["year"] = lstate_.year;
+  d["col"] = col_key_;
+  d["fn_more"] = fn_more_;
   d["layout"] = layout_json();
   settings_->save();
 }
@@ -1082,9 +1100,17 @@ void App::run_fn(const std::string& code) {
     fly_to(lon, lat, std::max(cam_.zoom, 12.0));
   } else if (code == "KEEP") {
     keep_current();
+  } else if (code == "PEER") {
+    open_peers(current_muni_code());
   } else if (code == "CMP") {
-    const std::string m = current_muni_code();
-    if (!m.empty()) cmp_add(m);
+    const std::string m = cmp_ward_current() ? std::string() : current_muni_code();
+    if (!m.empty()) {
+      if (!cmp_wards_.empty()) {
+        cmp_wards_.clear();
+        toast("Compare now holds municipalities");
+      }
+      cmp_add(m);
+    }
     find_tab_ = 2;
     panel_ = Panel::Find;
     side_open_ = true;
@@ -1112,7 +1138,7 @@ void App::run_fn(const std::string& code) {
   } else if (code == "PNG") {
     png();
   } else if (code == "LIST") {
-    open_panel(Panel::List);
+    run_command("LIST");
   } else {
     const auto* s = commands::find(code);
     toast(code + (s ? std::string(": ") + s->about + " comes in a later milestone" : ": not a function"));
@@ -1186,7 +1212,23 @@ bool App::run_command(const std::string& line) {
     // "RANK dams", "RANK capacity": pick the list by its key or the start of its name
     std::string q = a;
     std::transform(q.begin(), q.end(), q.begin(), ::tolower);
-    if (!q.empty())
+    // "RANK wards unemployment" (website part 13): a ward or municipal measure by a word
+    static const std::pair<const char*, const char*> words[] = {{"unemploy", "un"}, {"income", "inc"}, {"matric", "mat"}, {"value", "val"},
+                                                                {"people", "pop"}, {"pop", "pop"},  {"margin", "mar"}, {"close", "mar"}, {"turnout", "to"}};
+    bool picked = false;
+    if (!q.empty() && q.find(' ') != std::string::npos)
+      for (const auto& [w, k] : words)
+        if (q.find(w) != std::string::npos) {
+          const bool ward = q.rfind("ward", 0) == 0;
+          std::string key = (ward ? "w" : "m") + std::string(k);
+          for (const auto& d : find::rank_defs())
+            if (key == d.k) {
+              rank_key_ = key;
+              picked = true;
+            }
+          break;
+        }
+    if (!q.empty() && !picked)
       for (const auto& d : find::rank_defs()) {
         std::string l = d.label;
         std::transform(l.begin(), l.end(), l.begin(), ::tolower);
@@ -1203,7 +1245,10 @@ bool App::run_command(const std::string& line) {
     side_open_ = true;
     filter_vote_tab_ = a == "vote" || a == "party" || (a.empty() && lstate_.topic == "vote");
   } else if (c == "LIST") {
-    panel_ = Panel::List;
+    // the List is part of Rank now (website part 24): wards matching your filters
+    rank_key_ = "wflt";
+    find_tab_ = 1;
+    panel_ = Panel::Find;
     side_open_ = true;
   } else if (c == "AREAS") {
     panel_ = Panel::Areas;
@@ -1234,6 +1279,21 @@ bool App::run_command(const std::string& line) {
     std::transform(help_code_.begin(), help_code_.end(), help_code_.begin(), ::toupper);
     panel_ = Panel::Keys;
     side_open_ = true;
+  } else if (c == "PEER" && !a.empty() && fdata_) {
+    std::string q = a;
+    std::transform(q.begin(), q.end(), q.begin(), ::tolower);
+    const find::Muni* hit = nullptr;
+    for (int pass = 0; pass < 2 && !hit; ++pass)
+      for (const auto& m : fdata_->munis) {
+        std::string n = m.name;
+        std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+        if (pass == 0 ? n.rfind(q, 0) == 0 : n.find(q) != std::string::npos) {
+          hit = &m;
+          break;
+        }
+      }
+    if (hit) open_peers(hit->code);
+    else toast("PEER: no municipality called " + a);
   } else if (c == "NEAR" && !a.empty()) {
     double lon = 0, lat = 0;
     if (!subject_pos(lon, lat)) lon = geo::lon_of(cam_.cx), lat = geo::lat_of(cam_.cy);
@@ -1390,7 +1450,7 @@ void App::handle_input() {
         measure_.size() >= 2)
       measure_done_ = true;
     if (ImGui::IsKeyPressed(ImGuiKey_F3, false)) open_panel(Panel::Filter);
-    if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) open_panel(Panel::List);
+    if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) run_command("LIST");
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) open_panel(Panel::Live);
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) open_panel(Panel::Views);
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) open_panel(Panel::Measure);

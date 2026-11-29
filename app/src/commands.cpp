@@ -57,6 +57,8 @@ const std::vector<Spec>& all() {
       {"FACT", "", "Fact of the day (FACT NEXT for another)", true},
       {"PICK", "lon,lat", "Open what the map draws at a point (for scripts)", true},
       {"YEAR", "year", "Through the years: the map in any year, 1950 to 2030", true},
+      {"PEER", "[municipality]", "Compare a municipality with its 3 most similar peers", true},
+      {"COL", "un | inc | net | pv | med | off", "Colour municipalities by a measure", true},
       {"3D", "", "Terrain and tilt", false},
   };
   return s;

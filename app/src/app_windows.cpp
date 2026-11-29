@@ -619,22 +619,14 @@ void App::ui_windows() {
     bool dock = false;
     float_frame("##fsearch", "SEARCH \xc2\xb7 TOPICS", layout_.search, &dock, nullptr);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    ui_search(p.x, p.y - 4, layout_.search.w);
-    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 75));
+    ui_search(p.x, p.y - 4, layout_.search.w, false);
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 52));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 8));
-    ImGui::BeginChild("##fsbody", ImVec2(layout_.search.w - 2, layout_.search.h - kTitleH - 80), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::BeginChild("##fsbody", ImVec2(layout_.search.w - 2, layout_.search.h - kTitleH - 56), ImGuiChildFlags_AlwaysUseWindowPadding);
     if (!ui_results()) {
+      ui_topic_chips();
       ui_fact();
-      ImGui::PushFont(font_mono_);
-      ImGui::TextColored(col(kMuted), "TOPICS");
-      const float tw = (ImGui::GetContentRegionAvail().x - 8) / 2;
-      int i = 0;
-      for (const auto& t : layers::topics()) {
-        const std::string label = std::string(t.key) + " " + t.name + "##ft" + t.id;
-        if (i++ % 2) ImGui::SameLine(0, 8);
-        if (chip(label.c_str(), lstate_.topic == t.id, ImVec2(tw, 24))) set_topic(t.id);
-      }
-      ImGui::PopFont();
+      ui_start_here();
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
@@ -809,7 +801,7 @@ void App::ui_dock_menu() {
     ImGui::Spacing();
   };
   ImGui::PushID("rail");
-  row("BAR", {{"Left", "left"}, {"Right", "right"}, {"Top", "top"}, {"Bottom", "bottom"}}, layout_.rail,
+  row("BAR", {{"Left", "left"}, {"Right", "right"}, {"Top", "top"}, {"Bottom", "bottom"}, {"Float", "float"}}, layout_.rail,
       [this](const std::string& v) { layout_command("DOCK", "rail " + v); });
   ImGui::PopID();
   ImGui::PushID("panel");
@@ -911,7 +903,7 @@ json App::layout_json() const {
     pops.push_back({{"kind", int(p.k.card.kind)}, {"id", p.k.card.id}, {"lon", p.k.card.lon}, {"lat", p.k.card.lat},
                     {"props", p.k.card.props}, {"title", p.k.title}, {"kd", p.k.kind}, {"r", wr(p.r)}});
   return json{{"rail", layout_.rail}, {"side", layout_.side}, {"side_f", wr(layout_.side_f)}, {"search", wr(layout_.search)},
-              {"layers", wr(layout_.layers)}, {"find", wr(layout_.find)}, {"pops", pops}};
+              {"layers", wr(layout_.layers)}, {"find", wr(layout_.find)}, {"rail_f", wr(layout_.rail_f)}, {"pops", pops}};
 }
 
 void App::layout_from(const json& j) {
@@ -925,7 +917,8 @@ void App::layout_from(const json& j) {
     r.h = o.value("h", 0.0f);
   };
   const std::string rail = j.value("rail", "left"), side = j.value("side", "left");
-  layout_.rail = rail == "right" || rail == "top" || rail == "bottom" ? rail : "left";
+  layout_.rail = rail == "right" || rail == "top" || rail == "bottom" || rail == "float" ? rail : "left";
+  wr(j.value("rail_f", json()), layout_.rail_f);
   layout_.side = side == "right" || side == "float" ? side : "left";
   wr(j.value("side_f", json()), layout_.side_f);
   wr(j.value("search", json()), layout_.search);
@@ -981,11 +974,12 @@ bool App::layout_command(const std::string& code, const std::string& arg_in) {
       what = "panel";
     }
     if (what == "rail" || what == "bar" || what == "nav") {
-      if (where != "left" && where != "right" && where != "top" && where != "bottom") {
-        toast("DOCK rail left, right, top or bottom");
+      if (where != "left" && where != "right" && where != "top" && where != "bottom" && where != "float") {
+        toast("DOCK rail left, right, top, bottom or float");
         return true;
       }
       layout_.rail = where;
+      if (where == "float" && layout_.rail_f.w <= 0) layout_.rail_f = WinRect{true, free_left() + 16, 60, kRailW, std::min(H - 80, 760.0f)};
     } else {
       if (where != "left" && where != "right" && where != "float") {
         toast("DOCK panel left, right or float");
@@ -1091,6 +1085,30 @@ bool App::layout_command(const std::string& code, const std::string& arg_in) {
     double lon = 0, lat = 0;
     if (std::sscanf(arg_in.c_str(), "%lf,%lf", &lon, &lat) == 2 || std::sscanf(arg_in.c_str(), "%lf %lf", &lon, &lat) == 2) pick_at_ = {lon, lat};
     else toast("PICK lon,lat");
+    return true;
+  }
+  if (code == "COL") {
+    // COL measure: colour every municipality by it (website part 5); COL or COL OFF stops
+    std::string k = a;
+    if (!k.empty() && !col_label(k)) {
+      for (const char* c : {"un", "inc", "mat", "net", "inf", "elec", "pv", "wsa", "med", "dens"}) {
+        std::string l = col_label(c);
+        for (auto& ch : l) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+        if (l.find(k) != std::string::npos) {
+          k = c;
+          break;
+        }
+      }
+    }
+    if (k.empty() || k == "off") {
+      set_col("");
+      toast("Colour off");
+    } else if (col_label(k)) {
+      set_col(k);
+      toast(std::string("Map coloured by ") + col_label(k));
+    } else {
+      toast("COL un | inc | mat | net | inf | elec | pv | wsa | med | dens | off");
+    }
     return true;
   }
   if (code == "YEAR") {
