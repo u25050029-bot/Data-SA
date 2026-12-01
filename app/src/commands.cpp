@@ -36,6 +36,7 @@ const std::vector<Spec>& all() {
       {"CMP", "", "Compare municipalities side by side (adds the open one)", true},
       {"REPORT", "", "Save a one-page report of the open card, with a map", true},
       {"DATA", "word", "Every layer we hold, by topic: turn any of them on", true},
+      {"SOURCES", "", "Browse the data publishers, licences and coverage notes", true},
       {"GROUP", "ADD [group] \xc2\xb7 NEW name \xc2\xb7 DEL name", "Your own groups of places, compared side by side", true},
       {"HIST", "", "History of changes; Ctrl Z undoes, Ctrl Shift Z redoes", true},
       {"SAVE", "name", "Save this view", true},
@@ -83,15 +84,6 @@ std::string trim(const std::string& s) {
   const auto b = s.find_last_not_of(" \t");
   return s.substr(a, b - a + 1);
 }
-bool is_code(const std::string& w) {
-  if (w.empty() || w.size() > 6) return false;
-  bool letter = false;
-  for (unsigned char c : w) {
-    if (std::isupper(c)) letter = true;
-    else if (!std::isdigit(c)) return false;
-  }
-  return letter || w == "3D";
-}
 std::string upper(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::toupper(c)); });
   return s;
@@ -120,7 +112,7 @@ Parsed parse(const std::string& line) {
   }
   const auto sp = t.find(' ');
   const std::string first = t.substr(0, sp);
-  if ((forced && !first.empty()) || (is_code(first) && find(first))) {
+  if ((forced && !first.empty()) || find(first)) {
     p.kind = Parsed::Command;
     p.code = upper(first);
     p.arg = sp == std::string::npos ? "" : trim(t.substr(sp + 1));
@@ -131,7 +123,7 @@ Parsed parse(const std::string& line) {
   if (ls != std::string::npos) {
     const std::string last = t.substr(ls + 1), name = trim(t.substr(0, ls));
     const bool has_lower = std::any_of(name.begin(), name.end(), [](unsigned char c) { return std::islower(c); });
-    if (is_code(last) && find(last) && has_lower) {
+    if (has_lower && find(last)) {
       p.kind = Parsed::SubjectFunction;
       p.code = last;
       p.arg = name;

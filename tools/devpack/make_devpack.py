@@ -16,8 +16,12 @@ Needs tippecanoe and shapely. The real packs come from PostGIS; this one exists 
 tests and CI run without the 30 GB database. No owner names or ID numbers exist in the input.
 """
 import argparse, json, os, sqlite3, subprocess, sys, tempfile
+from pathlib import Path
 from shapely.geometry import Polygon, mapping, shape
 from shapely.ops import unary_union
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "datastore" / "etl"))
+from area_indicators import EXTRACT, read_indicators
 
 PROV = {"EC": "Eastern Cape", "FS": "Free State", "GT": "Gauteng", "KZN": "KwaZulu-Natal", "LIM": "Limpopo",
         "MP": "Mpumalanga", "NC": "Northern Cape", "NW": "North West", "WC": "Western Cape"}
@@ -162,6 +166,10 @@ def main():
     db.executemany("INSERT INTO tree VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", list(tree_rows.values()))
     db.executemany("INSERT INTO metric VALUES (?,?,?,?,?,?)", metric)
     db.executemany("INSERT INTO source VALUES (?,?,?,?,?,?,?,?)", SOURCES)
+    area_ids = dict(db.execute("SELECT name, area_id FROM tree WHERE level IN (0, 1)"))
+    for source, observations in read_indicators(EXTRACT, area_ids):
+        db.execute("INSERT INTO source VALUES (?,?,?,?,?,?,?,?)", source)
+        db.executemany("INSERT INTO metric VALUES (?,?,?,?,?,?)", observations)
     db.executemany("INSERT INTO search VALUES (?,?,?,?,?,?)", search)
     db.executemany("INSERT INTO pack_info VALUES (?,?)", [("format", "gsa-pack/1"), ("built_from", "ui prototype data.json"),
                                                           ("munis", "all"), ("kind", "dev")])

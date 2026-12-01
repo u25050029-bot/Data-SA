@@ -63,8 +63,14 @@ add_custom_command(TARGET gsa POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:gsa>/assets)
 if(TARGET gsa-backend)
   add_dependencies(gsa gsa-backend)
-  add_custom_command(TARGET gsa POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:gsa-backend> $<TARGET_FILE_DIR:gsa>)
+  if(WIN32)
+    # vcpkg stages each executable's runtime DLLs in its output directory.
+    # Put the service beside the GUI so its SQLite DLL ships with it.
+    set_target_properties(gsa-backend PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  else()
+    add_custom_command(TARGET gsa POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:gsa-backend> $<TARGET_FILE_DIR:gsa>)
+  endif()
 endif()
 install(TARGETS gsa RUNTIME DESTINATION bin)
 install(DIRECTORY assets DESTINATION bin)

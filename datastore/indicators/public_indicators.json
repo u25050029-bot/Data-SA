@@ -1,0 +1,42 @@
+[
+  {
+    "source_id": "statssa_qlfs_2026q3",
+    "title": "Quarterly Labour Force Survey, July–September 2026",
+    "publisher": "Statistics South Africa",
+    "url": "https://www.statssa.gov.za/publications/P0211/P02113rdQuarter2026.pdf#page=14",
+    "licence": "© Statistics South Africa 2026. Independently extracted by Grid of SA. Credit Stats SA. Prior permission required for sale.",
+    "resale_ok": false,
+    "cadence": "Quarterly",
+    "metrics": ["unemployment_rate_pct", "absorption_rate_pct", "labour_force_participation_pct"],
+    "observations": [
+      ["South Africa", "2026-09-30", 33.7, 39.7, 59.9],
+      ["Eastern Cape", "2026-09-30", 44.3, 29.6, 53.2],
+      ["Free State", "2026-09-30", 39.1, 37.8, 62.0],
+      ["Gauteng", "2026-09-30", 35.7, 44.0, 68.5],
+      ["KwaZulu-Natal", "2026-09-30", 33.3, 34.8, 52.1],
+      ["Limpopo", "2026-09-30", 30.2, 36.5, 52.3],
+      ["Mpumalanga", "2026-09-30", 37.8, 38.1, 61.2],
+      ["Northern Cape", "2026-09-30", 30.0, 36.7, 52.4],
+      ["North West", "2026-09-30", 38.1, 32.1, 51.8],
+      ["Western Cape", "2026-09-30", 19.4, 55.4, 68.7]
+    ]
+  },
+  {
+    "source_id": "worldbank_wdi_gdp_growth",
+    "title": "World Development Indicators, South African real GDP growth, 2020–2025",
+    "publisher": "World Bank",
+    "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG?locations=ZA",
+    "licence": "CC BY 4.0. Country official statistics, OECD and World Bank staff estimates via WDI. South African observations selected.",
+    "resale_ok": true,
+    "cadence": "Annual",
+    "metrics": ["real_gdp_growth_pct"],
+    "observations": [
+      ["South Africa", "2020-12-31", -6.1689177146757],
+      ["South Africa", "2021-12-31", 4.85864865060148],
+      ["South Africa", "2022-12-31", 2.05813661692193],
+      ["South Africa", "2023-12-31", 0.80610455095804],
+      ["South Africa", "2024-12-31", 0.534843531905139],
+      ["South Africa", "2025-12-31", 1.11462608103956]
+    ]
+  }
+]

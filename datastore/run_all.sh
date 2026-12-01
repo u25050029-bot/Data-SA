@@ -19,6 +19,7 @@ fi
 $L admin      "$DATA/climate/sources/munis.geojson" "$DATA/climate/sources/wards.geojson" --set MDB2021
 $L suburbs    "$DATA/population/suburbs_population.geojson.gz"
 $L population "$DATA/population/wards_population.csv"
+$L indicators "$HERE/indicators/public_indicators.json"
 $L parcels    "$DATA"/parcels/muni/*.geojsonl.gz "$DATA"/parcels/kzn/*.geojsonl.gz
 $L valuation  "$DATA/parcels/parcel_values.csv.gz"
 $L kzn_values "$DATA/valuation/kzn_cogta/kzn_cogta_values.csv.gz"

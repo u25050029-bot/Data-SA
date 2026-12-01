@@ -6,6 +6,7 @@
     python gsa_load.py admin    MUNIS.geojson WARDS.geojson [--set MDB2021]
     python gsa_load.py suburbs  suburbs_population.geojson.gz
     python gsa_load.py population wards_population.csv
+    python gsa_load.py indicators datastore/indicators/public_indicators.json
     python gsa_load.py parcels  muni/WC053.geojsonl.gz [more files ...]
     python gsa_load.py valuation parcel_values.csv.gz
     python gsa_load.py kzn_values valuation/kzn_cogta/kzn_cogta_values.csv.gz
@@ -23,6 +24,7 @@ POPIA rule: columns whose names look like owner names, ID numbers or contact det
 """
 import argparse, csv, gzip, hashlib, io, json, os, re, sys
 import psycopg
+from area_indicators import read_indicators
 
 PRIVATE = re.compile(r"OWNER|OWNR|SURNAME|FIRST_?NAME|INITIAL|ID_?NO|ID_?NUM|IDNUMBER|IDENTITY|PERSON|"
                      r"TEL|PHONE|CELL|EMAIL|POSTAL|ACCOUNT|ADDRESSEE|^UNIT$|^NAME_OF", re.I)
@@ -115,6 +117,23 @@ def cmd_sources(db, a):
     print(f"  {n} sources registered")
 
 # ------------------------------------------------------------------ admin tree (levels 0-4)
+def cmd_indicators(db, a):
+    area_ids = dict(db.q("SELECT name, area_id FROM core.admin_area WHERE level IN (0, 1)"))
+    for path in a.files:
+        for source, metrics in read_indicators(path, area_ids):
+            db.x("""INSERT INTO meta.source (source_id,title,publisher,url,licence,resale_ok,cadence,privacy)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (source_id) DO UPDATE SET title=EXCLUDED.title, publisher=EXCLUDED.publisher,
+                      url=EXCLUDED.url, licence=EXCLUDED.licence, resale_ok=EXCLUDED.resale_ok,
+                      cadence=EXCLUDED.cadence, privacy=EXCLUDED.privacy""", source)
+            for row in metrics:
+                db.x("""INSERT INTO agg.area_metric (area_id,metric,as_of,v,n,source_id) VALUES (%s,%s,%s,%s,%s,%s)
+                        ON CONFLICT (area_id,metric,as_of) DO UPDATE SET v=EXCLUDED.v, n=EXCLUDED.n,
+                          source_id=EXCLUDED.source_id""", row)
+            db.lineage("agg.area_metric", len(metrics), [path], source[0])
+            print(f"  {len(metrics)} observations from {source[0]}")
+
+
 PROV = {"EC": "Eastern Cape", "FS": "Free State", "GT": "Gauteng", "GP": "Gauteng", "KZN": "KwaZulu-Natal", "LIM": "Limpopo",
         "MP": "Mpumalanga", "NW": "North West", "NC": "Northern Cape", "WC": "Western Cape"}
 def cmd_admin(db, a):
@@ -438,7 +457,7 @@ def cmd_dams(db, a):
                      (sid, r["report_date"], num_f(r[col]), "stale" if r.get("stale") == "True" else None))
     db.lineage("core.place[dam]+ts.value[dam]", len(rows), [p]); print(f"  {len(rows)} dams")
 
-CMDS = {"sources": cmd_sources, "admin": cmd_admin, "suburbs": cmd_suburbs, "population": cmd_population, "parcels": cmd_parcels,
+CMDS = {"sources": cmd_sources, "admin": cmd_admin, "suburbs": cmd_suburbs, "population": cmd_population, "indicators": cmd_indicators, "parcels": cmd_parcels,
         "valuation": cmd_valuation, "kzn_values": cmd_kzn_values, "extras": cmd_extras, "metro": cmd_extras, "grid": cmd_grid, "climate": cmd_climate, "dams": cmd_dams}
 
 def main():

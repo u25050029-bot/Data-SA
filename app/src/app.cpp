@@ -622,6 +622,7 @@ void App::frame() {
   const bool idle = script_.empty() && !pick_at_ && !zoom_goal_ && fling_vx_ == 0 && fling_vy_ == 0 && !planes_.req.valid() && !ships_.req.valid() && !watch_req_.valid() &&
                     std::none_of(tracks_.begin(), tracks_.end(), [](const auto& t) { return t.second.req.valid() || t.second.next == 0; }) && !report_pending_ && !want_png_ && map_->needed(cam_, packs_).empty() && loader_->in_flight() == 0 && !map_->meshing() && area_req_.empty() && !fly_ &&
                     !map_->labels_animating() && !search_req_.valid() && pending_fn_.empty() && !webcards_req_.valid() && !fdata_req_.valid() && !trace_req_.valid() && !rx_job_.valid() && !rx_lim_job_.valid() && !ms_route_job_.valid() && !ms_prof_job_.valid() && !hf_job_.valid() && cam_.pitch == pitch_target_ && !ana_req_.valid() && !near_req_.valid() && ana_wait_.first.empty() &&
+                    !sources_req_.valid() && !source_notes_req_.valid() &&
                     std::none_of(card_parts_req_.begin(), card_parts_req_.end(), [](const auto& f) { return f.second.valid(); });
   settled_frames_ = idle ? settled_frames_ + 1 : 0;
   if (idle && prof_.t_settled == 0) prof_.t_settled = now_s();
@@ -990,6 +991,10 @@ void App::measure_click(double sx, double sy, double wx, double wy) {
 }
 
 void App::close_top() {
+  if (sources_open_) {
+    sources_open_ = false;
+    return;
+  }
   if (catalogue_open_) {
     catalogue_open_ = false;
     return;
@@ -1331,6 +1336,8 @@ bool App::run_command(const std::string& line) {
     std::snprintf(cat_query_, sizeof cat_query_, "%s", a.c_str());
     panel_ = Panel::Data;
     side_open_ = true;
+  } else if (c == "SOURCES") {
+    sources_open_ = true;
   } else if (c == "GROUP") {  // website part 60
     group_command(a);
   } else if (c == "ADD" || c == "SHOW") {

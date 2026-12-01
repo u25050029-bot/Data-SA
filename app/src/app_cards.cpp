@@ -45,11 +45,22 @@ double km_between(double lon0, double lat0, double lon1, double lat1) {
   return 6371.0 * std::hypot(x, y);
 }
 
-std::optional<double> metric(const json& area, const std::string& name) {
-  if (!area.contains("metrics") || !area["metrics"].is_array()) return std::nullopt;
+const json* latest_metric(const json& area, const std::string& name) {
+  if (!area.contains("metrics") || !area["metrics"].is_array()) return nullptr;
   for (const auto& m : area["metrics"])
-    if (m.value("metric", "") == name) return m["v"].get<double>();  // newest first per metric
+    if (m.value("metric", "") == name && m.contains("v") && m["v"].is_number()) return &m;
+  return nullptr;  // the API orders each metric newest first
+}
+
+std::optional<double> metric(const json& area, const std::string& name) {
+  if (const auto* m = latest_metric(area, name)) return (*m)["v"].get<double>();
   return std::nullopt;
+}
+
+std::string percentage(double value) {
+  char buffer[32];
+  std::snprintf(buffer, sizeof buffer, "%.1f%%", value);
+  return buffer;
 }
 
 const char* area_tag_colour(const std::string& kind) {
@@ -274,43 +285,57 @@ void App::kv_wrap(const char* k, const std::string& v, bool part) {
 // ------------------------------------------------------------------ cards
 
 void App::ui_home() {
-  // the website's Search · Topics sheet: topic chips, the fact of the day and Start here
+  ImGui::PushFont(font_title_);
+  ImGui::TextUnformatted("Explore South Africa");
+  ImGui::PopFont();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float w = ImGui::GetContentRegionAvail().x;
+  ImGui::PushStyleColor(ImGuiCol_Button, col(kHover));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col("#1a3340"));
+  if (ImGui::Button("##national-profile", ImVec2(w, 58))) open_area("ZA");
+  ImGui::PopStyleColor(2);
+  auto* dl = ImGui::GetWindowDrawList();
+  icons::draw(dl, icons::Id::Globe, ImVec2(p.x + 23, p.y + 29), 23, u32(kAccent));
+  dl->PushClipRect(ImVec2(p.x + 44, p.y), ImVec2(p.x + w - 8, p.y + 58), true);
+  dl->AddText(font_head_, 16, ImVec2(p.x + 44, p.y + 10), u32(kInk), "National profile");
+  dl->AddText(font_ui_, 13, ImVec2(p.x + 44, p.y + 33), u32(kMuted), "Country indicators and provinces");
+  dl->PopClipRect();
+  const float gap = ImGui::GetStyle().ItemSpacing.x;
+  const float action_w = (w - gap) / 2;
+  if (chip("Browse layers", false, ImVec2(action_w, 30))) open_panel(Panel::Data);
+  ImGui::SameLine(0, gap);
+  if (chip("Data sources", sources_open_, ImVec2(action_w, 30))) sources_open_ = true;
+  ImGui::Spacing();
   ui_topic_chips();
   if (kept_.empty()) ui_fact();
   ui_start_here();
 }
 
-// The ten topic chips in a box (website part 1): Overview, Grid, Elections, ...
+// Wrap the topics as the docked or floating panel changes width.
 void App::ui_topic_chips() {
   static const std::pair<const char*, const char*> shortn[] = {{"start", "Overview"}, {"grid", "Grid"},     {"vote", "Elections"},
                                                                {"water", "Water"},    {"prop", "Property"}, {"land", "Farms"},
                                                                {"places", "Places"},  {"move", "Travel"},   {"nature", "Nature"},
                                                                {"risk", "Hazards"}};
-  auto* dl = ImGui::GetWindowDrawList();
-  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::PushFont(font_head_);
+  ImGui::TextUnformatted("Map topics");
+  ImGui::PopFont();
   const float avail = ImGui::GetContentRegionAvail().x;
-  ImGui::SetCursorScreenPos(ImVec2(p.x + 1, p.y + 1));
-  ImGui::BeginGroup();
-  float x = 0;
+  const float gap = ImGui::GetStyle().ItemSpacing.x;
+  const int cols = std::clamp(int((avail + gap) / 78), 1, 5);
+  const float width = (avail - float(cols - 1) * gap) / float(cols);
+  int column = 0;
   for (const auto& tp : layers::topics()) {
     const char* nm = tp.name;
     for (const auto& [id, n] : shortn)
       if (std::string(tp.id) == id) nm = n;
-    const float bw = font_small_->CalcTextSizeA(13, FLT_MAX, 0, nm).x + 18;
-    if (x > 0 && x + bw > avail - 4) x = 0;
-    else if (x > 0) ImGui::SameLine(0, 4);
-    x += bw + 4;
-    ImGui::PushFont(font_small_);
+    if (column) ImGui::SameLine(0, gap);
     const std::string id = std::string(nm) + "##tc" + tp.id;
-    if (chip(id.c_str(), lstate_.topic == tp.id, ImVec2(bw, 26))) set_topic(tp.id);
+    if (chip(id.c_str(), lstate_.topic == tp.id, ImVec2(width, 28))) set_topic(tp.id);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (%s)", tp.blurb, tp.key);
-    ImGui::PopFont();
+    column = (column + 1) % cols;
   }
-  ImGui::EndGroup();
-  const float bottom = ImGui::GetItemRectMax().y + 2;
-  dl->AddRect(ImVec2(p.x - 1, p.y - 1), ImVec2(p.x + avail, bottom), u32(kLine), 4);
-  ImGui::SetCursorScreenPos(ImVec2(p.x, bottom + 14));
-  ImGui::Dummy(ImVec2(avail, 0));
+  ImGui::Spacing();
 }
 
 // "Start here" (website part 2): four steps, Got it hides it for good
@@ -529,6 +554,39 @@ void App::ui_topic_key(const layers::Topic& t) {
   note("Click anything on the map to open it. Shift+F clears the filters; the panel below turns layers on and off.");
 }
 
+void App::ui_economic_indicators(const json& area) {
+  if (const auto* headline = latest_metric(area, "unemployment_rate_pct")) {
+    const std::string date = headline->value("as_of", "");
+    section(font_mono_, "LABOUR MARKET");
+    ImGui::TextWrapped("Stats SA labour force survey, quarter ending %s", date.c_str());
+    const std::pair<const char*, const char*> labels[] = {
+        {"unemployment_rate_pct", "Official unemployment rate"},
+        {"absorption_rate_pct", "Employment-to-population ratio"},
+        {"labour_force_participation_pct", "Labour force participation"}};
+    for (const auto& [key, label] : labels) {
+      const auto* observation = latest_metric(area, key);
+      if (observation && observation->value("as_of", "") == date)
+        kv_wrap(label, percentage((*observation)["v"].get<double>()));
+    }
+  }
+  if (const auto* latest = latest_metric(area, "real_gdp_growth_pct")) {
+    section(font_mono_, "REAL GDP GROWTH");
+    ImGui::TextWrapped("World Bank, World Development Indicators");
+    const auto show_year = [&](const json& observation) {
+      const auto year = observation.value("as_of", "").substr(0, 4);
+      kv_row(year.c_str(), percentage(observation["v"].get<double>()));
+    };
+    show_year(*latest);
+    if (ImGui::TreeNode("Earlier years")) {
+      for (const auto& observation : area["metrics"])
+        if (&observation != latest && observation.value("metric", "") == "real_gdp_growth_pct" &&
+            observation.contains("v") && observation["v"].is_number())
+          show_year(observation);
+      ImGui::TreePop();
+    }
+  }
+}
+
 void App::ui_area(const std::string& id) {
   if (close_button()) {
     close_top();
@@ -616,6 +674,8 @@ void App::ui_area(const std::string& id) {
   }
   if (kind == "PROV" || kind == "COUNTRY") fn_strip({"NEAR", "KEEP", "WATCH", "REPORT", "GO", "HERE", "MEAS", "COPY", "PNG"});
   else fn_strip({"NEAR", "CMP", "WATCH", "KEEP", "REPORT", "CHK", "GO", "HERE", "MEAS", "REACH", "COPY", "PNG"});
+
+  ui_economic_indicators(a);
 
   // the parts of this area, ranked by the measure of the topic
   if (a.contains("children") && !a["children"].empty()) {

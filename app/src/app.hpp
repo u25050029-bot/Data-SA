@@ -135,6 +135,7 @@ class App {
   void fn_strip(const std::vector<std::string>& codes);
   void kv_row(const char* k, const std::string& v);
   void kv_wrap(const char* k, const std::string& v, bool part = false);
+  void ui_economic_indicators(const nlohmann::json& area);
   static void open_url(const std::string& url);  // https links only, in the system browser
   bool close_button();
   bool float_button(const char* tip);
@@ -458,7 +459,8 @@ class App {
   void ui_map_key();
   bool map_key_on_ = false;
   void ui_sources();
-  nlohmann::json sources_;
+  nlohmann::json sources_, source_notes_;
+  char source_query_[96] = {};
   void ui_topic_chips();
   void ui_start_here();
   void ui_quick(float x, float y);
@@ -511,7 +513,7 @@ class App {
   bool watched_current() const;
   void drill(const std::string& label, const std::string& kc);  // a clicked number: colour and rank by it
   nlohmann::json webcards_;
-  JsonFuture webcards_req_, sources_req_;
+  JsonFuture webcards_req_, sources_req_, source_notes_req_;
   std::map<std::string, nlohmann::json> card_parts_;
   std::map<std::string, JsonFuture> card_parts_req_;
   bool webcard_pending(const std::string& id) const;

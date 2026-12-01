@@ -87,6 +87,13 @@ float App::flow(ImVec2 p, float w, const std::vector<Seg>& segs, bool draw) {
 }
 
 void App::poll_webcards() {
+  // Drain completed requests even if the source window or its tab was closed.
+  for (auto [request, result] : {std::pair{&sources_req_, &sources_}, std::pair{&source_notes_req_, &source_notes_}}) {
+    if (request->valid() && request->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      auto response = request->get();
+      *result = response ? std::move(*response) : json(false);
+    }
+  }
   // the card blocks, one file per group (cards-m, cards-w1 .. cards-w9)
   for (auto& [name, f] : card_parts_req_)
     if (f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -99,38 +106,77 @@ void App::poll_webcards() {
   if (find_ward_ && !rules_.empty()) run_wards();
 }
 
-// "Sources & gaps" (the status bar's sources ›): the website's list, served as /v1/data/sources
+// The pack's source register and optional editorial notes are independent.
 void App::ui_sources() {
   if (!sources_open_) return;
-  if (sources_.is_null() && !sources_req_.valid()) sources_req_ = fetch("/v1/data/sources");
-  if (sources_req_.valid() && sources_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-    auto j = sources_req_.get();
-    sources_ = j && j->is_object() ? std::move(*j) : json{{"error", true}};
-  }
   static WinRect r;
   if (r.w <= 0) r = WinRect{true, free_right() - 560, free_top() + 60, 520, std::min(float(cam_.h) - kStatusH - 120, 640.0f)};
   bool close = false;
-  float_frame("##sources", "SOURCES & GAPS", r, nullptr, &close);
+  float_frame("##sources", "DATA SOURCES", r, nullptr, &close);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 10));
   ImGui::BeginChild("##srcbody", ImVec2(r.w - 2, r.h - 26 - 4), ImGuiChildFlags_AlwaysUseWindowPadding);
-  if (!sources_.is_object() || !sources_.contains("sources")) {
-    ImGui::TextColored(col(kMuted), "%s", sources_.contains("error") ? "Sources need the cards pack (sources.json)." : "Loading the sources ...");
-  } else {
-    ImGui::PushTextWrapPos(0);
-    for (const auto& s : sources_["sources"]) {
-      if (!s.is_array() || s.size() < 2) continue;
-      const std::string h = s[0].get<std::string>(), b = s[1].get<std::string>();
-      if (!h.empty()) {
-        ImGui::PushFont(font_head_);
-        ImGui::TextUnformatted(h.c_str());
-        ImGui::PopFont();
+  if (ImGui::BeginTabBar("##source-tabs")) {
+    if (ImGui::BeginTabItem("Source register")) {
+      if (sources_.is_null() && !sources_req_.valid()) sources_req_ = fetch("/v1/sources");
+      if (sources_req_.valid()) ImGui::TextUnformatted("Loading source records...");
+      else if (!sources_.is_array()) {
+        ImGui::TextWrapped("The source register could not be read from the data pack.");
+        if (chip("Retry", false)) sources_ = nullptr;
+      } else {
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##source-query", "Search by dataset or publisher", source_query_, sizeof source_query_);
+        ImGui::BeginChild("##source-list");
+        const auto query = upper(source_query_);
+        size_t matches = 0;
+        ImGui::PushTextWrapPos(0);
+        for (const auto& s : sources_) {
+          const auto id = str(s, "source_id"), title = str(s, "title"), publisher = str(s, "publisher");
+          if (id.empty() || upper(title + " " + publisher + " " + id).find(query) == std::string::npos) continue;
+          if (matches++) ImGui::Separator();
+          ImGui::PushID(id.c_str());
+          ImGui::PushFont(font_head_);
+          ImGui::TextUnformatted(title.empty() ? id.c_str() : title.c_str());
+          ImGui::PopFont();
+          if (!publisher.empty()) ImGui::TextColored(col(kAccent), "%s", publisher.c_str());
+          const auto licence = str(s, "licence"), cadence = str(s, "cadence"), url = str(s, "url");
+          ImGui::TextColored(col(kMuted), "Licence: %s", licence.empty() ? "Unspecified" : licence.c_str());
+          if (!cadence.empty()) ImGui::TextColored(col(kMuted), "Update frequency: %s", cadence.c_str());
+          if (url.rfind("https://", 0) == 0 && chip("Open source", false)) open_url(url);
+          ImGui::PopID();
+        }
+        if (!matches) {
+          ImGui::TextUnformatted(query.empty() ? "This pack lists no source records." : "No matching datasets or publishers.");
+          if (!query.empty() && chip("Clear search", false)) source_query_[0] = 0;
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::EndChild();
       }
-      ImGui::PushFont(font_small_);
-      ImGui::TextColored(col(kMuted), "%s", b.c_str());
-      ImGui::PopFont();
-      ImGui::Spacing();
+      ImGui::EndTabItem();
     }
-    ImGui::PopTextWrapPos();
+    if (ImGui::BeginTabItem("Coverage notes")) {
+      if (source_notes_.is_null() && !source_notes_req_.valid()) source_notes_req_ = fetch("/v1/data/sources");
+      if (source_notes_req_.valid()) ImGui::TextUnformatted("Loading coverage notes...");
+      else if (source_notes_.contains("sources") && source_notes_["sources"].is_array() && !source_notes_["sources"].empty()) {
+        ImGui::PushTextWrapPos(0);
+        for (const auto& note : source_notes_["sources"]) {
+          if (!note.is_array() || note.size() < 2 || !note[0].is_string() || !note[1].is_string()) continue;
+          const auto& title = note[0].get_ref<const std::string&>();
+          if (!title.empty()) {
+            ImGui::PushFont(font_head_);
+            ImGui::TextUnformatted(title.c_str());
+            ImGui::PopFont();
+          }
+          ImGui::TextColored(col(kMuted), "%s", note[1].get_ref<const std::string&>().c_str());
+          ImGui::Spacing();
+        }
+        ImGui::PopTextWrapPos();
+      } else {
+        ImGui::TextWrapped("No coverage notes are available for this pack.");
+        if (chip("Reload notes", false)) source_notes_ = nullptr;
+      }
+      ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
   }
   ImGui::EndChild();
   ImGui::PopStyleVar();

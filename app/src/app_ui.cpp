@@ -386,7 +386,7 @@ void App::ui_side() {
   }
   if (home_sheet) {
     const float hy = y + grip_h;
-    dl->AddText(font_mono_, 10.5f, ImVec2(x + 12, hy + 6), u32(kMuted), "SEARCH \xc2\xb7 TOPICS");
+    dl->AddText(font_head_, 16, ImVec2(x + 14, hy + 1), u32(kInk), "Grid of SA");
     ImGui::SetCursorScreenPos(ImVec2(x + w - 30, hy + 2));
     if (ImGui::InvisibleButton("##fsearchbtn", ImVec2(20, 20))) layout_command("FLOAT", "search");
     const bool hv = ImGui::IsItemHovered();
@@ -456,7 +456,7 @@ void App::ui_search(float x, float y, float w, bool asof_line) {
     ImGui::SetKeyboardFocusHere();
     focus_search_ = false;
   }
-  const bool enter = ImGui::InputTextWithHint("##q", "Search places, or type a command: GO Soweto", query_, sizeof query_,
+  const bool enter = ImGui::InputTextWithHint("##q", "Search places or enter a command", query_, sizeof query_,
                                               ImGuiInputTextFlags_EnterReturnsTrue);
   search_active_ = ImGui::IsItemActive();
   const bool focused = ImGui::IsItemFocused();
@@ -465,10 +465,15 @@ void App::ui_search(float x, float y, float w, bool asof_line) {
   icons::draw(dl, icons::Id::Search, ImVec2(bx + 16, by + bh / 2), 15, u32(kMuted));
   // the "/" key hint
   const ImVec2 k0(bx + bw - 24, by + 9), k1(bx + bw - 9, by + bh - 9);
-  dl->AddRect(k0, k1, u32(kLine), 3);
-  dl->AddText(font_mono_, 10, ImVec2(k0.x + 4, k0.y + 1), u32(kMuted), "/");
-  const std::string asof = "Data as of " + (version_.is_object() ? version_.value("data_as_of", std::string("25 Nov 2026")) : std::string("25 Nov 2026")) + " \xc2\xb7 press / to search";
-  if (asof_line) dl->AddText(font_mono_, 11, ImVec2(bx, by + bh + 9), u32(kMuted), asof.c_str());
+  if (!focused && !query_[0]) {
+    dl->AddRect(k0, k1, u32(kLine), 3);
+    dl->AddText(font_mono_, 10, ImVec2(k0.x + 4, k0.y + 1), u32(kMuted), "/");
+  }
+  if (asof_line && version_.contains("packs") && version_["packs"].is_object()) {
+    const auto count = version_["packs"].size();
+    const std::string packs = std::to_string(count) + (count == 1 ? " installed data pack" : " installed data packs");
+    dl->AddText(font_mono_, 12, ImVec2(bx, by + bh + 9), u32(kMuted), packs.c_str());
+  }
 
   if (enter && query_[0]) {
     const std::string line = query_;
@@ -1013,19 +1018,22 @@ void App::ui_status() {
   ImGui::SetNextWindowSize(ImVec2(w, kStatusH));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, col(kPanel));
-  ImGui::Begin("##status", nullptr, kFixed | ImGuiWindowFlags_NoInputs);
+  ImGui::Begin("##status", nullptr, kFixed);
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddLine(ImVec2(0, y + 0.5f), ImVec2(w, y + 0.5f), u32(kLine));
   const float ty = y + 10, fs = 11.5f;
+  constexpr float source_w = 80;
+  // Keep variable-width map details clear of the clock and the Sources button.
+  dl->PushClipRect(ImVec2(0, y), ImVec2(std::max(0.0f, w - source_w - 170), y + kStatusH), true);
   float x = 14;
   auto text = [&](const std::string& s, ImU32 c, float gap = 18) {
     dl->AddText(font_mono_, fs, ImVec2(x, ty), c, s.c_str());
     x += font_mono_->CalcTextSizeA(fs, FLT_MAX, 0, s.c_str()).x + gap;
   };
   const size_t loading = loader_->in_flight() + last_need_.size();
-  dl->AddCircleFilled(ImVec2(x + 3, ty + 7), 3.5f, loading ? u32(kWarn) : u32(kOk));
+  dl->AddCircleFilled(ImVec2(x + 3, ty + 7), 3.5f, loading || !backend_error_.empty() ? u32(kWarn) : u32(kOk));
   x += 12;
-  text(!backend_error_.empty() ? "BACK-END DOWN" : loading ? "LOADING " + std::to_string(loading) : "ALL LAYERS",
+  text(!backend_error_.empty() ? "BACK-END DOWN" : loading ? "LOADING " + std::to_string(loading) : "MAP READY",
        backend_error_.empty() ? u32(kInk) : u32(kWarn));
   char zb[16];
   std::snprintf(zb, sizeof zb, "z%.1f", cam_.zoom);
@@ -1084,14 +1092,13 @@ void App::ui_status() {
 #endif
   char clock[32];
   std::strftime(clock, sizeof clock, "SAST %H:%M", &g);
-  const std::string src = "OSM 24 Nov 2026 \xc2\xb7 IEC 2026 \xc2\xb7 GV2025 \xc2\xb7 sources \xe2\x80\xba";
+  dl->PopClipRect();
   const auto tw = [&](const std::string& s2) { return font_mono_->CalcTextSizeA(fs, FLT_MAX, 0, s2.c_str()).x; };
-  float rx = w - 14 - tw(src);
-  const ImVec2 sa(rx - 4, y + 4), sb(w - 8, y + kStatusH - 4);
-  const bool src_hov = ImGui::IsMouseHoveringRect(sa, sb, false);
-  if (src_hov) dl->AddRect(sa, sb, u32(kLine), 3);
-  dl->AddText(font_mono_, fs, ImVec2(rx, ty), src_hov ? u32(kInk) : u32(kMuted), src.c_str());
-  if (src_hov && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) sources_open_ = !sources_open_;
+  float rx = w - 8 - source_w;
+  ImGui::SetCursorScreenPos(ImVec2(rx, y + 4));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 2));
+  if (chip("Sources", sources_open_, ImVec2(source_w, kStatusH - 8))) sources_open_ = !sources_open_;
+  ImGui::PopStyleVar();
   rx -= tw(clock) + 18;
   dl->AddText(font_mono_, fs, ImVec2(rx, ty), u32(kMuted), clock);
   const bool live = planes_.on || ships_.on;

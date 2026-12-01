@@ -119,6 +119,8 @@ TEST_CASE("command line: commands, name + function, search") {
   CHECK(p.kind == commands::Parsed::Command);
   CHECK(p.code == "GO");
   CHECK(commands::parse("ADD dams").code == "ADD");
+  for (const auto& spec : commands::all())
+    CHECK(commands::parse(spec.code).code == spec.code);
   CHECK(!commands::suggest("GO").empty());
   CHECK(commands::find("TR") != nullptr);
   CHECK(commands::find("TR")->ready);  // Analyse is in
