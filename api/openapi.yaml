@@ -403,6 +403,16 @@ components:
         region: { type: string, description: "Province of a split pack, e.g. WC for parcels-wc" }
         title: { type: string }
         tile_type: { type: string, enum: [mvt, png, jpeg, webp, avif, unknown] }
+        attribution: { type: string, description: Credit supplied by the tile publisher }
+        sample_places:
+          type: array
+          items:
+            type: object
+            required: [name, lon, lat]
+            properties:
+              name: { type: string }
+              lon: { type: number }
+              lat: { type: number }
         minzoom: { type: integer }
         maxzoom: { type: integer }
         bounds: { type: array, items: { type: number }, minItems: 4, maxItems: 4 }

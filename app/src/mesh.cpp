@@ -167,24 +167,13 @@ void outline(const mvt::Feature& f, float hw, uint32_t rgba, float minz, std::ve
 
 float kv_minz(double kv) { return kv >= 400 ? 4.0f : kv >= 220 ? 5.0f : kv >= 132 ? 6.0f : 7.0f; }
 
-// 3D buildings: walls shaded by the way they face, then the roof, the farthest (northern) buildings
-// first so nearer ones cover them (there is no depth buffer).
+// Emit all walls. The depth-tested building pass handles occlusion at every bearing.
 void extrude_buildings(const mvt::Layer& l, std::vector<Vertex>& out) {
-  std::vector<std::pair<float, size_t>> order;
-  order.reserve(l.features.size());
-  for (size_t i = 0; i < l.features.size(); ++i) {
-    const auto& f = l.features[i];
-    if (f.parts.empty() || f.parts[0].size() < 3) continue;
-    float y = 0;
-    for (const auto& p : f.parts[0]) y = std::max(y, p.y);
-    order.push_back({y, i});
-  }
-  std::sort(order.begin(), order.end());
   const style::Rgba roof = style::hex("#2e4050"), dark = style::hex("#151f27"), lit = style::hex("#3d5366");
   // light from the north-west, as the hillshade
   const float lx = -0.7071f, ly = -0.7071f;
-  for (const auto& [y, i] : order) {
-    const auto& f = l.features[i];
+  for (const auto& f : l.features) {
+    if (f.parts.empty() || f.parts[0].size() < 3) continue;
     const float h = float(f.num("h").value_or(4));
     const auto& r = f.parts[0];
     const size_t n = (r.size() > 3 && r.front().x == r.back().x && r.front().y == r.back().y) ? r.size() - 1 : r.size();
@@ -197,7 +186,6 @@ void extrude_buildings(const mvt::Layer& l, std::vector<Vertex>& out) {
       const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
       if (len <= 0) continue;
       const float nx = sgn * dy / len, ny = -sgn * dx / len;
-      if (ny < -0.05f) continue;  // walls facing north are behind the building from this view
       const float t = std::clamp(0.5f + 0.5f * (nx * lx + ny * ly), 0.0f, 1.0f);
       style::Rgba c;
       c.r = uint8_t(dark.r + (lit.r - dark.r) * t);

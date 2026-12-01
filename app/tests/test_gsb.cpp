@@ -69,6 +69,10 @@ TEST_CASE("GSB1 tiles decode as the website does") {
   ms.buildings = true;
   mesh::build("buildings", t, ms, m, 12);
   CHECK(m.lines.size() == 6 + 3);
+  mesh::Mesh extruded;
+  ms.extrude = true;
+  mesh::build("buildings", t, ms, extruded, 12);
+  CHECK(extruded.lines.size() == 6 + 3 + (4 + 3) * 6);  // both roofs and every wall, including north-facing ones
 
   CHECK_THROWS(gsb::decode(std::string("\x05\x05", 2), tx, ty));
 }

@@ -34,8 +34,11 @@ layout(push_constant) uniform PC {
 layout(location = 0) out vec4 v_color;
 layout(location = 1) out vec2 v_tile;
 
+layout(constant_id = 0) const bool linear_heights = false;
+
 float ground(vec2 t) {
   ivec2 n = textureSize(heights, 0);
+  if (linear_heights) return textureLod(heights, (t + 0.5) / vec2(n), 0.0).r;
   vec2 u = clamp(t, vec2(0.0), vec2(n - 1));
   ivec2 i = min(ivec2(u), n - 2);
   vec2 f = u - vec2(i);
@@ -52,7 +55,7 @@ void main() {
   if (pc.hs != 0.0) z += (ground(pc.hoff + pos * pc.hk) - pc.h0) * pc.hs;
   float Yp = Y * pc.cos_p - z * pc.sin_p, Zp = Y * pc.sin_p + z * pc.cos_p;
   float w = max(0.02, (pc.dist - Zp) / pc.dist);
-  gl_Position = vec4((pc.centre * w + vec2(X, Yp)) * pc.inv_half - w, 0.0, w);
+  gl_Position = vec4((pc.centre * w + vec2(X, Yp)) * pc.inv_half - w, w - 0.02, w);
   // a negative minz is a max zoom instead: the vertex shows up to -minz and fades out over the 0.4 zoom before
   float vis = minz < 0.0 ? clamp((-minz - pc.zoom) / 0.4, 0.0, 1.0) : clamp((pc.zoom - (minz - 0.7)) / 0.7, 0.0, 1.0);
   v_color = vec4(color.rgb, color.a * pc.alpha * vis);

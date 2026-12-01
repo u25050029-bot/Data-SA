@@ -28,6 +28,10 @@ PROV = {"EC": "Eastern Cape", "FS": "Free State", "GT": "Gauteng", "KZN": "KwaZu
 AS_OF = {"pop_est": "2022-10-01", "value_median": "2025-07-01", "parcels": "2025-07-01"}
 SRC = {"pop_est": "statssa_census_2022", "value_median": "valuation_rolls", "parcels": "valuation_rolls"}
 SOURCES = [
+    ("microsoft_city_buildings", "Building footprints in six city samples", "Microsoft", "https://github.com/microsoft/GlobalMLBuildingFootprints",
+     "CDLA Permissive 2.0. Selected outlines. Heights displayed by Grid of SA are estimates.", 1, "Snapshot, February 2026 release", "Geometry only"),
+    ("mapzen_city_terrain", "Elevation and derived shaded relief in six city samples", "Mapzen Terrain Tiles",
+     "https://registry.opendata.aws/terrain-tiles/", "SRTM and GMTED2010 courtesy of USGS. ETOPO1 courtesy of NOAA and the National Geophysical Data Center. See publisher attribution.", None, "Snapshot", "Elevation only"),
     ("statssa_census_2022", "Census 2022 population", "Stats SA", "https://census.statssa.gov.za", "Stats SA terms", 1, "10 years", "aggregate"),
     ("valuation_rolls", "Municipal valuation rolls", "213 municipalities", "", "Municipal copyright (MPRA s85)", 0, "4-5 years + supplementaries", "no owner names or ID numbers"),
     ("iec_lge_2026", "2026 local government election ward results", "IEC", "https://results.elections.org.za", "IEC terms", 1, "per election", "aggregate"),

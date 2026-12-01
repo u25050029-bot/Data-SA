@@ -108,7 +108,10 @@ Context::Context(GLFWwindow* win, bool validation) : win_(win) {
 
   VkPhysicalDeviceProperties props;
   vkGetPhysicalDeviceProperties(phys_, &props);
-  const VkSampleCountFlags counts = props.limits.framebufferColorSampleCounts;
+  VkImageFormatProperties depth_props{};
+  check(vkGetPhysicalDeviceImageFormatProperties(phys_, VK_FORMAT_D16_UNORM, VK_IMAGE_TYPE_2D,
+      VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 0, &depth_props), "depth format");
+  const VkSampleCountFlags counts = props.limits.framebufferColorSampleCounts & depth_props.sampleCounts;
   samples_ = (counts & VK_SAMPLE_COUNT_4_BIT) ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
 
   // ---- device
@@ -223,7 +226,7 @@ void Context::create_swapchain() {
   // render pass once (format and samples do not change)
   if (!render_pass_) {
     const bool msaa = samples_ != VK_SAMPLE_COUNT_1_BIT;
-    VkAttachmentDescription att[2]{};
+    VkAttachmentDescription att[3]{};
     att[0].format = format_;
     att[0].samples = samples_;
     att[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -237,21 +240,29 @@ void Context::create_swapchain() {
     att[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     att[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     att[1].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    att[2] = att[0];
+    att[2].format = VK_FORMAT_D16_UNORM;
+    att[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att[2].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    if (!msaa) att[1] = att[2];
+    VkAttachmentReference depth{msaa ? 2u : 1u, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkAttachmentReference color{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkAttachmentReference resolve{1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sub{};
     sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     sub.colorAttachmentCount = 1;
+    sub.pDepthStencilAttachment = &depth;
     sub.pColorAttachments = &color;
     sub.pResolveAttachments = msaa ? &resolve : nullptr;
     VkSubpassDependency dep{};
     dep.srcSubpass = VK_SUBPASS_EXTERNAL;
     dep.dstSubpass = 0;
-    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dep.dstStageMask = dep.srcStageMask;
+    dep.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dep.dstAccessMask = dep.srcAccessMask | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
     VkRenderPassCreateInfo rpi{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    rpi.attachmentCount = msaa ? 2 : 1;
+    rpi.attachmentCount = msaa ? 3 : 2;
     rpi.pAttachments = att;
     rpi.subpassCount = 1;
     rpi.pSubpasses = &sub;
@@ -260,31 +271,37 @@ void Context::create_swapchain() {
     check(vkCreateRenderPass(device_, &rpi, nullptr, &render_pass_), "vkCreateRenderPass");
   }
 
-  if (samples_ != VK_SAMPLE_COUNT_1_BIT) {
+  const auto attachment = [&](VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect,
+                              VkImage& image, VkDeviceMemory& memory, VkImageView& view) {
     VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ii.imageType = VK_IMAGE_TYPE_2D;
-    ii.format = format_;
+    ii.format = format;
     ii.extent = {extent_.width, extent_.height, 1};
     ii.mipLevels = 1;
     ii.arrayLayers = 1;
     ii.samples = samples_;
     ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
-    check(vkCreateImage(device_, &ii, nullptr, &msaa_image_), "vkCreateImage msaa");
+    ii.usage = usage;
+    check(vkCreateImage(device_, &ii, nullptr, &image), "vkCreateImage attachment");
     VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(device_, msaa_image_, &req);
+    vkGetImageMemoryRequirements(device_, image, &req);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    check(vkAllocateMemory(device_, &ai, nullptr, &msaa_mem_), "vkAllocateMemory msaa");
-    vkBindImageMemory(device_, msaa_image_, msaa_mem_, 0);
+    check(vkAllocateMemory(device_, &ai, nullptr, &memory), "vkAllocateMemory attachment");
+    vkBindImageMemory(device_, image, memory, 0);
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = msaa_image_;
+    vi.image = image;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = format_;
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    check(vkCreateImageView(device_, &vi, nullptr, &msaa_view_), "vkCreateImageView msaa");
-  }
+    vi.format = format;
+    vi.subresourceRange = {aspect, 0, 1, 0, 1};
+    check(vkCreateImageView(device_, &vi, nullptr, &view), "vkCreateImageView attachment");
+  };
+  if (samples_ != VK_SAMPLE_COUNT_1_BIT)
+    attachment(format_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+               VK_IMAGE_ASPECT_COLOR_BIT, msaa_image_, msaa_mem_, msaa_view_);
+  attachment(VK_FORMAT_D16_UNORM, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+             VK_IMAGE_ASPECT_DEPTH_BIT, depth_image_, depth_mem_, depth_view_);
 
   views_.resize(ni);
   framebuffers_.resize(ni);
@@ -296,10 +313,10 @@ void Context::create_swapchain() {
     vi.format = format_;
     vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     check(vkCreateImageView(device_, &vi, nullptr, &views_[i]), "vkCreateImageView");
-    VkImageView att[2] = {msaa_view_ ? msaa_view_ : views_[i], views_[i]};
+    VkImageView att[3] = {msaa_view_ ? msaa_view_ : views_[i], msaa_view_ ? views_[i] : depth_view_, depth_view_};
     VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     fi.renderPass = render_pass_;
-    fi.attachmentCount = msaa_view_ ? 2 : 1;
+    fi.attachmentCount = msaa_view_ ? 3 : 2;
     fi.pAttachments = att;
     fi.width = extent_.width;
     fi.height = extent_.height;
@@ -317,6 +334,12 @@ void Context::destroy_swapchain() {
   framebuffers_.clear();
   views_.clear();
   rendered_.clear();
+  vkDestroyImageView(device_, depth_view_, nullptr);
+  vkDestroyImage(device_, depth_image_, nullptr);
+  vkFreeMemory(device_, depth_mem_, nullptr);
+  depth_view_ = VK_NULL_HANDLE;
+  depth_image_ = VK_NULL_HANDLE;
+  depth_mem_ = VK_NULL_HANDLE;
   if (msaa_view_) vkDestroyImageView(device_, msaa_view_, nullptr);
   if (msaa_image_) vkDestroyImage(device_, msaa_image_, nullptr);
   if (msaa_mem_) vkFreeMemory(device_, msaa_mem_, nullptr);
@@ -359,8 +382,11 @@ bool Context::begin_frame(const float clear[4], const std::function<void(VkComma
   rbi.renderPass = render_pass_;
   rbi.framebuffer = framebuffers_[image_];
   rbi.renderArea = {{0, 0}, extent_};
-  rbi.clearValueCount = 1;
-  rbi.pClearValues = &cv;
+  VkClearValue clears[3] = {cv, {}, {}};
+  const unsigned depth_index = msaa_view_ ? 2u : 1u;
+  clears[depth_index].depthStencil.depth = 1.0f;
+  rbi.clearValueCount = depth_index + 1;
+  rbi.pClearValues = clears;
   vkCmdBeginRenderPass(f.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
   VkViewport vp{0, 0, float(extent_.width), float(extent_.height), 0, 1};
   VkRect2D sc{{0, 0}, extent_};

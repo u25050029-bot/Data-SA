@@ -48,6 +48,8 @@ json pack_json(const PackInfo& p, const PackSet& set) {
   j["bounds"] = {h.bounds[0], h.bounds[1], h.bounds[2], h.bounds[3]};
   const auto& m = a.metadata();
   if (m.contains("name") && m["name"].is_string()) j["title"] = m["name"];
+  if (m.contains("attribution") && m["attribution"].is_string()) j["attribution"] = m["attribution"];
+  if (m.contains("sample_places") && m["sample_places"].is_array()) j["sample_places"] = m["sample_places"];
   json layers = json::array();
   if (m.contains("vector_layers") && m["vector_layers"].is_array()) {
     for (const auto& l : m["vector_layers"]) {

@@ -53,7 +53,8 @@ struct AppOptions {
   bool orbit = false;
   std::optional<std::pair<double, double>> spot;  // right-click spot to open (lon, lat)
   std::string measure;  // "area:lon,lat,lon,lat,...": a finished measurement (for screenshots)
-  bool bench3d = false;       // a 3D drag over Mogale City at z14.8 with buildings and terrain (website patch_render102)
+  bool bench3d = false;
+  bool bench_cities = false;
   bool bench = false;          // fly a fixed tour and print frame timings and tile coverage
   int max_frames = 0;          // quit after this many frames (0 = run until closed)
 };
@@ -318,6 +319,10 @@ class App {
   std::vector<PackZoom> all_packs_;  // every vector tile pack the back-end serves
   std::map<std::string, std::vector<std::string>> pack_layers_;  // pack id -> vector layer names
   nlohmann::json version_;
+  std::string building_credit_;
+  bool has_dem_ = false;
+  struct CitySample { std::string name; double lon, lat; };
+  std::vector<CitySample> city_samples_;
   std::string backend_error_;
 
   layers::State lstate_;
@@ -330,7 +335,7 @@ class App {
   int find_tab_ = 0;  // Find panel tab: 0 Find, 1 Rank, 2 Compare
   // Find and Rank (find.hpp) over the Find data pack
   std::optional<find::Data> fdata_;
-  JsonFuture fdata_req_;
+  std::future<std::optional<find::Data>> fdata_req_;
   std::vector<find::Rule> rules_;
   std::set<std::string> fpass_;
   // Find per ward (website part 17): every condition tested on the 4 470 wards
@@ -402,9 +407,14 @@ class App {
   } prof_;
   struct BenchFrame {
     double cpu_ms, frame_ms, take_ms, need_ms, ui_ms, prep_ms, exact, holes;
+    const char* stop = nullptr;
+    size_t building_vertices = 0;
+    bool relief = false;
   };
+  const char* bench_stop_ = nullptr;
   std::vector<BenchFrame> bench_;
   double bench_t0_ = 0;
+  double bench_last_present_ = 0;
   int bench_leg_ = 0;
   bool bench_step();  // places the camera on the tour; false once it is over
   void bench_report();

@@ -38,5 +38,78 @@
       ["South Africa", "2024-12-31", 0.534843531905139],
       ["South Africa", "2025-12-31", 1.11462608103956]
     ]
+  },
+  {
+    "source_id": "statssa_qlfs_unemployment_2026q2",
+    "title": "Official unemployment rates, April–June 2026 (Q3 comparison table)",
+    "publisher": "Statistics South Africa",
+    "url": "https://www.statssa.gov.za/publications/P0211/Presentation%20QLFS%20Q3%202026.pdf#page=17",
+    "licence": "© Statistics South Africa 2026. Independently extracted by Grid of SA. Credit Stats SA. Prior permission required for sale.",
+    "resale_ok": false,
+    "cadence": "Quarterly",
+    "metrics": [
+      "unemployment_rate_pct"
+    ],
+    "observations": [
+      ["South Africa", "2026-06-30", 33.6],
+      ["Eastern Cape", "2026-06-30", 47.5],
+      ["Free State", "2026-06-30", 37.3],
+      ["Gauteng", "2026-06-30", 34.6],
+      ["KwaZulu-Natal", "2026-06-30", 32.5],
+      ["Limpopo", "2026-06-30", 32.0],
+      ["Mpumalanga", "2026-06-30", 36.6],
+      ["Northern Cape", "2026-06-30", 28.7],
+      ["North West", "2026-06-30", 38.1],
+      ["Western Cape", "2026-06-30", 19.5]
+    ]
+  },
+  {
+    "source_id": "worldbank_life_expectancy_years",
+    "title": "Life expectancy at birth (years) in South Africa",
+    "publisher": "World Bank",
+    "url": "https://data.worldbank.org/indicator/SP.DYN.LE00.IN?locations=ZA",
+    "licence": "CC BY 4.0. UN Population Division, national statistical offices and Eurostat via WDI. South African observations selected.",
+    "resale_ok": true,
+    "cadence": "Annual",
+    "metrics": [
+      "life_expectancy_years"
+    ],
+    "observations": [
+      ["South Africa", "2015-12-31", 64.053],
+      ["South Africa", "2016-12-31", 64.749],
+      ["South Africa", "2017-12-31", 65.422],
+      ["South Africa", "2018-12-31", 65.726],
+      ["South Africa", "2019-12-31", 66.071],
+      ["South Africa", "2020-12-31", 65.15],
+      ["South Africa", "2021-12-31", 62.01],
+      ["South Africa", "2022-12-31", 65.454],
+      ["South Africa", "2023-12-31", 66.139],
+      ["South Africa", "2024-12-31", 66.312]
+    ]
+  },
+  {
+    "source_id": "worldbank_urban_population_pct",
+    "title": "Urban population (% of total population) in South Africa",
+    "publisher": "World Bank",
+    "url": "https://data.worldbank.org/indicator/SP.URB.TOTL.IN.ZS?locations=ZA",
+    "licence": "CC BY 4.0. UN Population Division, World Urbanization Prospects via WDI. South African observations selected.",
+    "resale_ok": true,
+    "cadence": "Annual",
+    "metrics": [
+      "urban_population_pct"
+    ],
+    "observations": [
+      ["South Africa", "2015-12-31", 63.2096349937231],
+      ["South Africa", "2016-12-31", 63.2750973439347],
+      ["South Africa", "2017-12-31", 63.3311078299936],
+      ["South Africa", "2018-12-31", 63.3771545246841],
+      ["South Africa", "2019-12-31", 63.4127255007908],
+      ["South Africa", "2020-12-31", 63.4373088310982],
+      ["South Africa", "2021-12-31", 63.4503925883909],
+      ["South Africa", "2022-12-31", 63.4766699210327],
+      ["South Africa", "2023-12-31", 63.5823705163545],
+      ["South Africa", "2024-12-31", 63.6917984858172],
+      ["South Africa", "2025-12-31", 63.8154011002522]
+    ]
   }
 ]

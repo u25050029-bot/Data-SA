@@ -24,8 +24,11 @@ layout(push_constant) uniform PC {
 
 layout(location = 0) out vec2 v_uv;
 
+layout(constant_id = 0) const bool linear_heights = false;
+
 float ground(vec2 t) {
   ivec2 n = textureSize(heights, 0);
+  if (linear_heights) return textureLod(heights, (t + 0.5) / vec2(n), 0.0).r;
   vec2 u = clamp(t, vec2(0.0), vec2(n - 1));
   ivec2 i = min(ivec2(u), n - 2);
   vec2 f = u - vec2(i);

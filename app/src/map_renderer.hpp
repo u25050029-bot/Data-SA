@@ -60,7 +60,11 @@ class MapRenderer {
   bool load_fonts(const std::string& assets_dir);
   // Before the frame: picks the tiles to draw and places labels clear of `blockers` (interface
   // rectangles, logical pixels). dt < 0 skips label fades.
-  void set_label_hold(bool hold) { engine_.set_hold(hold); }
+  void set_label_hold(bool hold) {
+    if (hold != label_hold_) labels_reusable_ = false;
+    label_hold_ = hold;
+    engine_.set_hold(hold);
+  }
   // Selected areas on the ground (an open plot, the ctrl-click selection), drawn by the map itself so they lie on the
   // terrain under the buildings in 3D (website patch_render102): fill with the tile fills, outline before the buildings.
   struct Highlight {
@@ -112,6 +116,7 @@ class MapRenderer {
               const std::function<void(const mvt::Feature&, double wx, double wy)>& fn) const;
   size_t tile_count() const { return tiles_.size(); }
   size_t vertex_count() const { return vertices_; }
+  size_t building_vertices() const { return building_vertices_; }
 
  private:
   struct GpuImage {
@@ -163,6 +168,7 @@ class MapRenderer {
   void free_later(vk::Slice& s);
   void evict();  // back to the pool once the frames in flight are done with it
   VkPipelineLayout layout_ = VK_NULL_HANDLE;
+  VkPipeline building_pipeline_ = VK_NULL_HANDLE;
   VkPipeline pipeline_ = VK_NULL_HANDLE;
   VkPipelineLayout raster_layout_ = VK_NULL_HANDLE;
   VkPipeline raster_pipeline_ = VK_NULL_HANDLE;
@@ -172,6 +178,7 @@ class MapRenderer {
   VkDescriptorSetLayout height_set_layout_ = VK_NULL_HANDLE;
   VkDescriptorPool hf_pool_ = VK_NULL_HANDLE;
   VkDescriptorSet hf_set_ = VK_NULL_HANDLE;
+  VkBool32 linear_heights_ = VK_FALSE;
   VkSampler hf_sampler_ = VK_NULL_HANDLE;
   GpuImage hf_img_;
   std::shared_ptr<const geo::HeightField> hf_;
@@ -181,12 +188,15 @@ class MapRenderer {
   std::vector<map_labels::FeatureRef> picks_;
   std::map<TileKey, GpuTile> tiles_;
   std::vector<TileKey> keys_;  // drawn this frame, from prepare()
+  geo::Camera label_camera_;
+  std::vector<text::Rect> label_blockers_;
+  bool labels_reusable_ = false, label_hold_ = false;
   text::Atlas atlas_;
   text::Engine engine_{atlas_};
   TextRenderer text_;
   map_labels::Fonts fonts_;
   std::vector<text::Vertex> text_verts_;
-  size_t vertices_ = 0;
+  size_t vertices_ = 0, building_vertices_ = 0;
   uint64_t frame_ = 0;
 
   // mesh building on worker threads: jobs carry the style they were queued with

@@ -97,6 +97,9 @@ class Context {
   std::vector<VkImageView> views_;
   std::vector<VkFramebuffer> framebuffers_;
   std::vector<VkSemaphore> rendered_;  // one per swapchain image
+  VkImage depth_image_ = VK_NULL_HANDLE;
+  VkDeviceMemory depth_mem_ = VK_NULL_HANDLE;
+  VkImageView depth_view_ = VK_NULL_HANDLE;
   VkImage msaa_image_ = VK_NULL_HANDLE;
   VkDeviceMemory msaa_mem_ = VK_NULL_HANDLE;
   VkImageView msaa_view_ = VK_NULL_HANDLE;

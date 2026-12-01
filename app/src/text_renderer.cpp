@@ -141,6 +141,8 @@ TextRenderer::TextRenderer(vk::Context& ctx) : ctx_(ctx) {
   gpi.pViewportState = &vp;
   gpi.pRasterizationState = &rs;
   gpi.pMultisampleState = &ms;
+  VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  gpi.pDepthStencilState = &depth;
   gpi.pColorBlendState = &bs;
   gpi.pDynamicState = &ds;
   gpi.layout = layout_;

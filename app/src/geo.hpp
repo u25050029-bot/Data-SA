@@ -65,6 +65,7 @@ struct HeightField {
 };
 
 struct Camera {
+  bool operator==(const Camera&) const = default;
   double cx = mx(25.2), cy = my(-28.8);  // centre, world units
   double zoom = 5.4;
   double w = 1280, h = 800;            // viewport in logical pixels
@@ -171,12 +172,15 @@ inline std::vector<TileId> cover(const Camera& c, int tz) {
   const int tx0 = std::max(0, int(std::floor(x0 * n))), tx1 = std::min(int(n) - 1, int(std::floor(x1 * n)));
   const int ty0 = std::max(0, int(std::floor(y0 * n))), ty1 = std::min(int(n) - 1, int(std::floor(y1 * n)));
   std::vector<TileId> out;
+  if (tx0 > tx1 || ty0 > ty1) return out;
+  out.reserve(size_t(tx1 - tx0 + 1) * size_t(ty1 - ty0 + 1));
   for (int x = tx0; x <= tx1; ++x)
     for (int y = ty0; y <= ty1; ++y) out.push_back({tz, uint32_t(x), uint32_t(y)});
   const double ccx = c.cx * n, ccy = c.cy * n;
   std::sort(out.begin(), out.end(), [&](const TileId& a, const TileId& b) {
-    const double da = std::hypot(a.x + 0.5 - ccx, a.y + 0.5 - ccy), db = std::hypot(b.x + 0.5 - ccx, b.y + 0.5 - ccy);
-    return da < db;
+    const double ax = a.x + 0.5 - ccx, ay = a.y + 0.5 - ccy;
+    const double bx = b.x + 0.5 - ccx, by = b.y + 0.5 - ccy;
+    return ax * ax + ay * ay < bx * bx + by * by;
   });
   return out;
 }

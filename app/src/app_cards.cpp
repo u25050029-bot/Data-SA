@@ -305,6 +305,20 @@ void App::ui_home() {
   if (chip("Browse layers", false, ImVec2(action_w, 30))) open_panel(Panel::Data);
   ImGui::SameLine(0, gap);
   if (chip("Data sources", sources_open_, ImVec2(action_w, 30))) sources_open_ = true;
+  if (!city_samples_.empty()) {
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##city-samples", "Explore a city in 3D")) {
+      for (const auto& city : city_samples_) {
+        if (ImGui::Selectable(city.name.c_str())) {
+          lstate_.buildings = lstate_.terrain = true;
+          apply_layers();
+          pitch_target_ = 55;
+          fly_to(city.lon, city.lat, 15.5);
+        }
+      }
+      ImGui::EndCombo();
+    }
+  }
   ImGui::Spacing();
   ui_topic_chips();
   if (kept_.empty()) ui_fact();
@@ -568,22 +582,44 @@ void App::ui_economic_indicators(const json& area) {
       if (observation && observation->value("as_of", "") == date)
         kv_wrap(label, percentage((*observation)["v"].get<double>()));
     }
+    for (const auto& prior : area["metrics"]) {
+      if (prior.value("metric", "") != "unemployment_rate_pct" || prior.value("as_of", "") >= date ||
+          !prior.contains("v") || !prior["v"].is_number()) continue;
+      const double change = (*headline)["v"].get<double>() - prior["v"].get<double>();
+      ImGui::TextWrapped("Unemployment was %.1f%% on %s (%+.1f percentage points since then).",
+                         prior["v"].get<double>(), prior.value("as_of", "").c_str(), change);
+      break;
+    }
   }
-  if (const auto* latest = latest_metric(area, "real_gdp_growth_pct")) {
-    section(font_mono_, "REAL GDP GROWTH");
-    ImGui::TextWrapped("World Bank, World Development Indicators");
-    const auto show_year = [&](const json& observation) {
-      const auto year = observation.value("as_of", "").substr(0, 4);
-      kv_row(year.c_str(), percentage(observation["v"].get<double>()));
+  struct Series { const char* key; const char* label; const char* unit; };
+  static constexpr Series series[] = {
+      {"real_gdp_growth_pct", "Real GDP growth", "%"},
+      {"life_expectancy_years", "Life expectancy at birth", " years"},
+      {"urban_population_pct", "Urban population share", "%"}};
+  if (!latest_metric(area, series[0].key) && !latest_metric(area, series[1].key) &&
+      !latest_metric(area, series[2].key)) return;
+  section(font_mono_, "NATIONAL TRENDS");
+  ImGui::TextWrapped("World Bank, World Development Indicators");
+  for (const auto& item : series) {
+    const auto* latest = latest_metric(area, item.key);
+    if (!latest) continue;
+    const auto format = [&](const json& row) {
+      char value[48];
+      std::snprintf(value, sizeof value, "%.1f%s", row["v"].get<double>(), item.unit);
+      return std::string(value);
     };
-    show_year(*latest);
-    if (ImGui::TreeNode("Earlier years")) {
-      for (const auto& observation : area["metrics"])
-        if (&observation != latest && observation.value("metric", "") == "real_gdp_growth_pct" &&
-            observation.contains("v") && observation["v"].is_number())
-          show_year(observation);
+    ImGui::PushID(item.key);
+    const std::string year = latest->value("as_of", "").substr(0, 4);
+    const bool opened = ImGui::TreeNodeEx("series", ImGuiTreeNodeFlags_SpanAvailWidth,
+        "%s: %s (%s)", item.label, format(*latest).c_str(), year.c_str());
+    if (opened) {
+      for (const auto& row : area["metrics"]) {
+        if (row.value("metric", "") != item.key || !row.contains("v") || !row["v"].is_number()) continue;
+        kv_row(row.value("as_of", "").substr(0, 4).c_str(), format(row));
+      }
       ImGui::TreePop();
     }
+    ImGui::PopID();
   }
 }
 
@@ -816,7 +852,7 @@ void App::ui_facility(Card& c) {
       const std::string kind = BK[std::clamp(p.value("k", 3), 0, 3)];
       card_head("PLOTS", g ? g->colour : kAccent, "BUILDING", kind,
                 find::fmt_num(std::round(m2)) + " m\xc2\xb2 footprint \xc2\xb7 about " + std::to_string(std::max(1, int(std::lround(h)))) + " m tall",
-                "Buildings: OpenStreetMap, Google Open Buildings, Microsoft footprints (merged by VIDA)");
+                building_credit_);
       if (p.contains("_plot")) {
         ImGui::PushFont(font_mono_);
         if (chip("Back to the plot", false, ImVec2(130, 22))) {

@@ -55,7 +55,7 @@ int usage(const char* why) {
                "           [--screenshot out.png] [--topic NAME] [--select AREA_ID] [--at LON,LAT,ZOOM] [--frames N] [--bench]\n"
                "           [--panel find|rank|list|areas|views|watch|keys|catalogue] [--command LINE] [--spot LON,LAT] [--pitch DEG]\n"
                "           [--measure path|area|circle:LON,LAT,LON,LAT...]\n"
-               "           [--settings FILE]\n");
+               "           [--settings FILE] [--bench3d | --bench-cities]\n");
   return 2;
 }
 
@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
     }
     else if (a == "--bench") opt.bench = true;
     else if (a == "--bench3d") opt.bench = opt.bench3d = true;
+    else if (a == "--bench-cities") opt.bench = opt.bench_cities = true;
     else if (a == "--frames") opt.max_frames = std::atoi(val().c_str());
     else if (a == "--assets") opt.assets_dir = val();
     else if (a == "--size") {

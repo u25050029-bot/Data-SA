@@ -90,7 +90,9 @@ MapRenderer::MapRenderer(vk::Context& ctx) : ctx_(ctx), pool_(std::make_unique<v
   vk::check(vkCreatePipelineLayout(dev, &li, nullptr, &layout_), "vkCreatePipelineLayout");
 
   VkPipelineShaderStageCreateInfo st[2]{};
-  st[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
+  const VkSpecializationMapEntry entry{0, 0, sizeof(VkBool32)};
+  const VkSpecializationInfo height_filter{1, &entry, sizeof(linear_heights_), &linear_heights_};
+  st[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", &height_filter};
   st[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
   VkVertexInputBindingDescription bind{0, sizeof(mesh::Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription attr[5] = {
@@ -140,11 +142,16 @@ MapRenderer::MapRenderer(vk::Context& ctx) : ctx_(ctx), pool_(std::make_unique<v
   pi.pViewportState = &vp;
   pi.pRasterizationState = &rs;
   pi.pMultisampleState = &ms;
+  VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  pi.pDepthStencilState = &depth;
   pi.pColorBlendState = &bs;
   pi.pDynamicState = &ds;
   pi.layout = layout_;
   pi.renderPass = ctx.render_pass();
   vk::check(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pi, nullptr, &pipeline_), "vkCreateGraphicsPipelines");
+  depth.depthTestEnable = depth.depthWriteEnable = VK_TRUE;
+  depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+  vk::check(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pi, nullptr, &building_pipeline_), "building depth pipeline");
   vkDestroyShaderModule(dev, vs, nullptr);
   vkDestroyShaderModule(dev, fs, nullptr);
   init_raster_pipeline();
@@ -183,7 +190,9 @@ void MapRenderer::init_raster_pipeline() {
   vk::check(vkCreatePipelineLayout(dev, &li, nullptr, &raster_layout_), "vkCreatePipelineLayout(raster)");
 
   VkPipelineShaderStageCreateInfo st[2]{};
-  st[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
+  const VkSpecializationMapEntry entry{0, 0, sizeof(VkBool32)};
+  const VkSpecializationInfo height_filter{1, &entry, sizeof(linear_heights_), &linear_heights_};
+  st[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", &height_filter};
   st[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
   VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
   VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -221,6 +230,8 @@ void MapRenderer::init_raster_pipeline() {
   gpi.pViewportState = &vp;
   gpi.pRasterizationState = &rs;
   gpi.pMultisampleState = &ms;
+  VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  gpi.pDepthStencilState = &depth;
   gpi.pColorBlendState = &bs;
   gpi.pDynamicState = &ds;
   gpi.layout = raster_layout_;
@@ -257,6 +268,7 @@ MapRenderer::~MapRenderer() {
   vkDestroyDescriptorPool(dev, hf_pool_, nullptr);
   vkDestroyDescriptorSetLayout(dev, height_set_layout_, nullptr);
   vkDestroySampler(dev, hf_sampler_, nullptr);
+  vkDestroyPipeline(dev, building_pipeline_, nullptr);
   vkDestroyPipeline(dev, pipeline_, nullptr);
   vkDestroyPipelineLayout(dev, layout_, nullptr);
 }
@@ -433,6 +445,7 @@ void MapRenderer::place(GpuTile& g, MeshDone& d) {
 void MapRenderer::set_style(const layers::MapStyle& s) {
   take_meshes();
   if (s == style_) return;
+  labels_reusable_ = false;
   style_ = s;
   style_ptr_ = std::make_shared<const layers::MapStyle>(style_);
   ++gen_;
@@ -451,6 +464,7 @@ void MapRenderer::set_style(const layers::MapStyle& s) {
 }
 
 void MapRenderer::add(const LoadedTile& t) {
+  labels_reusable_ = false;
   auto& g = tiles_[t.key];
   g.tile = t.tile;
   g.used = frame_;
@@ -572,6 +586,7 @@ void MapRenderer::coverage(const geo::Camera& cam, const std::vector<PackZoom>& 
 }
 
 bool MapRenderer::load_fonts(const std::string& dir) {
+  labels_reusable_ = false;
   fonts_.regular = atlas_.add_font(dir + "/fonts/SpaceGrotesk-Regular.ttf");
   fonts_.medium = atlas_.add_font(dir + "/fonts/SpaceGrotesk-Medium.ttf");
   fonts_.mono = atlas_.add_font(dir + "/fonts/IBMPlexMono-Regular.ttf");
@@ -585,7 +600,9 @@ bool MapRenderer::load_fonts(const std::string& dir) {
 
 void MapRenderer::prepare(const geo::Camera& cam, const std::vector<PackZoom>& packs,
                           const std::vector<text::Rect>& blockers, double dt) {
-  keys_ = drawable(cam, packs);
+  auto next_keys = drawable(cam, packs);
+  if (labels_reusable_ && keys_ != next_keys) labels_reusable_ = false;
+  keys_ = std::move(next_keys);
   // image layers: every screen tile shows its own image, or the matching part of the nearest loaded ancestor
   raster_draws_.clear();
   for (const auto& rp : style_.rasters) {
@@ -613,6 +630,9 @@ void MapRenderer::prepare(const geo::Camera& cam, const std::vector<PackZoom>& p
       }
     }
   }
+  // The glyph vertices and hit targets share one layout. Terrain height samples
+  // can change in place, so only reuse a settled layout on a flat map.
+  if (labels_reusable_ && cam == label_camera_ && blockers == label_blockers_) return;
   text_verts_.clear();
   if (atlas_.font_count() == 0) return;
   const int generation = atlas_.generation();
@@ -636,6 +656,11 @@ void MapRenderer::prepare(const geo::Camera& cam, const std::vector<PackZoom>& p
     engine_.finish(dt, text_verts_);
     // the atlas filled up and was cleared mid-frame: lay out once more against the new atlas
     if (atlas_.generation() == generation) break;
+  }
+  labels_reusable_ = !cam.raised() && !label_hold_ && !engine_.animating() && atlas_.generation() == generation;
+  if (labels_reusable_) {
+    label_camera_ = cam;
+    label_blockers_ = blockers;
   }
 }
 
@@ -695,6 +720,7 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
   ++frame_;
   const auto& keys = keys_;
   vertices_ = 0;
+  building_vertices_ = 0;
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
   const VkExtent2D ext = ctx_.extent();
   Push pc{};
@@ -742,7 +768,10 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
     };
     if (pass == 1) highlights(false);  // after the images, so an image layer does not hide the fill
     for (size_t ki = 0; ki < keys.size() * (stand ? 2 : 1); ++ki) {
-      if (stand && ki == keys.size()) highlights(true);
+      if (stand && ki == keys.size()) {
+        highlights(true);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, building_pipeline_);
+      }
       const auto& k = keys[ki % keys.size()];
       if (stand && (k.pack == "buildings") != (ki >= keys.size())) continue;
       auto it = tiles_.find(k);
@@ -764,8 +793,10 @@ void MapRenderer::draw(VkCommandBuffer cmd, const geo::Camera& cam, float dpr) {
       vkCmdBindVertexBuffers(cmd, 0, 1, &g.buf.buf, &off);
       vkCmdDraw(cmd, count, 1, first, 0);
       vertices_ += count;
+      if (k.pack == "buildings") building_vertices_ += count;
     }
     if (pass == 1 && (!stand || keys.empty())) highlights(true);
+    if (stand) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
   }
   text_.draw(cmd, text_verts_, dpr);
   vertices_ += text_verts_.size();
@@ -836,7 +867,10 @@ void MapRenderer::draw_rasters(VkCommandBuffer cmd, const geo::Camera& cam, floa
 void MapRenderer::init_heights() {
   const VkDevice dev = ctx_.device();
   VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-  si.magFilter = si.minFilter = VK_FILTER_NEAREST;  // the shaders blend the four texels themselves
+  VkFormatProperties properties{};
+  vkGetPhysicalDeviceFormatProperties(ctx_.physical(), VK_FORMAT_R32_SFLOAT, &properties);
+  linear_heights_ = (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+  si.magFilter = si.minFilter = linear_heights_ ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
   si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
   si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   vk::check(vkCreateSampler(dev, &si, nullptr, &hf_sampler_), "vkCreateSampler(heights)");

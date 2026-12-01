@@ -35,11 +35,19 @@ std::shared_ptr<geo::HeightField> build_field(elev::Store& st, double cx, double
     if (it == tiles.end()) it = tiles.emplace(k, st.tile(dz, x, y)).first;
     return it->second.get();
   };
-  for (int j = 0; j < N; ++j)
-    for (int i = 0; i < N; ++i) {
-      const auto* t = get(tx[size_t(i)], ty[size_t(j)]);
-      if (t && t->w > 0) f->m[size_t(j) * size_t(N) + size_t(i)] = float(std::max(-50.0, elev::sample(*t, fx[size_t(i)], fy[size_t(j)])));
+  // Many adjacent samples belong to the same source tile. Resolve it once
+  // per horizontal run instead of looking it up for all 1,048,576 samples.
+  for (int first = 0; first < N;) {
+    int end = first + 1;
+    while (end < N && tx[size_t(end)] == tx[size_t(first)]) ++end;
+    for (int j = 0; j < N; ++j) {
+      const auto* t = get(tx[size_t(first)], ty[size_t(j)]);
+      if (!t || t->w < 2 || t->h < 2) continue;
+      for (int i = first; i < end; ++i)
+        f->m[size_t(j) * NN + size_t(i)] = float(std::max(-50.0, elev::sample(*t, fx[size_t(i)], fy[size_t(j)])));
     }
+    first = end;
+  }
   return f;
 }
 }  // namespace
@@ -54,7 +62,7 @@ void App::terrain_update(double dt) {
     const double step = std::max(0.5, dt * 180.0);
     cam_.bearing = std::abs(cam_.bearing) <= step ? 0.0 : cam_.bearing - std::copysign(step, cam_.bearing);
   }
-  const bool want = cam_.pitch > 1 && lstate_.terrain;
+  const bool want = cam_.pitch > 1 && lstate_.terrain && has_dem_;
   if (hf_job_.valid() && hf_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     try {
       hf_ = hf_job_.get();
@@ -86,7 +94,10 @@ void App::terrain_update(double dt) {
     hf_dz_ = dz;
     hf_job_ = std::async(std::launch::async, [st, cx, cy, sp, dz] { return build_field(*st, cx, cy, sp, dz); });
   }
-  if (!hf_) {
+  // A jump can finish before its new elevation field. Do not stretch the
+  // edge of the previous city's field across the destination.
+  if (!hf_ || cam_.cx < hf_->x0 || cam_.cy < hf_->y0 ||
+      cam_.cx > hf_->x0 + hf_->span || cam_.cy > hf_->y0 + hf_->span) {
     cam_.terrain = nullptr;
     cam_.exag = 0;
     return;

@@ -18,6 +18,7 @@
 namespace gsa::text {
 
 struct Rect {
+  bool operator==(const Rect&) const = default;
   float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
   bool overlaps(const Rect& o) const { return x0 < o.x1 && x1 > o.x0 && y0 < o.y1 && y1 > o.y0; }
   bool inside(const Rect& o) const { return x0 >= o.x0 && y0 >= o.y0 && x1 <= o.x1 && y1 <= o.y1; }

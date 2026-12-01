@@ -78,6 +78,17 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
       if (p.value("kind", "") != "tiles") continue;
       const std::string id = p["id"];
       const std::string type = p.value("tile_type", "");
+      if (id == "dem" && type == "png") has_dem_ = true;
+      if (id == "buildings") {
+        building_credit_ = p.value("attribution", "");
+        for (const auto& city : p.value("sample_places", json::array())) {
+          if (!city.is_object() || !city.contains("name") || !city["name"].is_string() ||
+              !city.contains("lon") || !city["lon"].is_number() || !city.contains("lat") || !city["lat"].is_number()) continue;
+          const double lon = city["lon"], lat = city["lat"];
+          if (std::abs(lon) <= 180 && std::abs(lat) < 85)
+            city_samples_.push_back({city["name"].get<std::string>(), lon, lat});
+        }
+      }
       // vector packs, and image packs ("raster-...") as PNG
       if (type != "mvt" && !(type == "png" && is_raster_pack(id)) && id != "buildings") continue;
       // plots draw from 12.5 as on the website, buildings from 13
@@ -100,7 +111,11 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
               [&](const auto& a, const auto& b) { return rank(a.pack) != rank(b.pack) ? rank(a.pack) < rank(b.pack) : a.pack < b.pack; });
   }
   avail_ = layers::available(pack_ids, pack_layers_);
-  fdata_req_ = fetch("/v1/data/find");
+  fdata_req_ = std::async(std::launch::async, [ep = opt_.endpoint]() -> std::optional<find::Data> {
+    api::Client client(ep);
+    if (auto data = client.get_json("/v1/data/find")) return find::parse(*data);
+    return std::nullopt;
+  });
   extras_req_ = fetch("/v1/data/extras");  // fact of the day, records, SA as 100 people, the year slider's numbers
 
   const auto& sd = settings_->data();
@@ -394,7 +409,50 @@ bool App::bench_step() {
                              {28.25, -26.15, 13, 1.5},  {28.25, -26.10, 15, 1.5}, {28.25, -26.10, 9, 1.5},
                              {18.45, -33.93, 11, 2.5},  {18.60, -33.93, 11, 1.5}, {18.60, -33.93, 11, 1.5}};
   const double now = now_s();
+  if (opt_.bench_cities) {
+    struct Stop { const char* name; double lon, lat, zoom, pitch, bearing, secs; bool jump; };
+    static constexpr Stop stops[] = {
+        {"Noordheuwel street", 27.792, -26.086, 16, 55, 0, 2.0, true},
+        {"Krugersdorp pullback", 27.770, -26.10, 10, 0, 0, 0.9, false},
+        {"Krugersdorp street", 27.770, -26.10, 16, 55, 75, 2.0, false},
+        {"Johannesburg jump", 28.047, -26.204, 16, 58, 145, 2.0, true},
+        {"Johannesburg pullback", 28.047, -26.204, 9, 0, 0, 0.8, false},
+        {"Pretoria zoom", 28.188, -25.746, 16, 55, -90, 2.0, false},
+        {"Country pullback", 25.2, -28.8, 5.5, 0, 0, 1.2, false},
+        {"Cape Town jump", 18.424, -33.925, 16, 58, 110, 2.0, true},
+        {"Cape Town pullback", 18.424, -33.925, 10, 0, 0, 0.8, false},
+        {"Roodepoort jump", 27.873, -26.162, 16, 55, 35, 1.6, true},
+        {"Noordheuwel jump", 27.792, -26.086, 15.5, 55, -140, 1.4, true},
+        {"Cape Town revisit", 18.424, -33.925, 15.5, 55, 0, 1.4, true},
+        {"Roodepoort revisit", 27.873, -26.162, 16, 55, 170, 1.4, true}};
+    if (bench_t0_ == 0) {
+      lstate_.buildings = lstate_.terrain = true;
+      apply_layers();
+      bench_t0_ = now;
+      bench_leg_ = -1;
+      bench_.clear();
+    }
+    double elapsed = now - bench_t0_;
+    for (size_t i = 0; i < std::size(stops); ++i) {
+      const auto& stop = stops[i];
+      if (elapsed >= stop.secs) { elapsed -= stop.secs; continue; }
+      if (bench_leg_ != int(i)) {
+        bench_leg_ = int(i);
+        bench_stop_ = stop.name;
+        pitch_target_ = stop.pitch;
+        if (stop.jump) {
+          fly_.reset();
+          cam_.cx = geo::mx(stop.lon); cam_.cy = geo::my(stop.lat); cam_.zoom = stop.zoom;
+          cam_.terrain = nullptr; cam_.exag = 0;
+        } else fly_ = Fly{now, stop.secs * 0.65, cam_, geo::mx(stop.lon), geo::my(stop.lat), stop.zoom};
+      }
+      cam_.bearing = stop.bearing + (stop.pitch > 0 ? 35 * elapsed : 0);
+      return true;
+    }
+    return false;
+  }
   if (opt_.bench3d) {
+    bench_stop_ = "Krugersdorp pan and orbit";
     // 3D drag: Krugersdorp, z14.8, tilted 55, buildings, streets, labels and terrain; 3 s of pan then 3 s of turning
     if (bench_t0_ == 0) {
       if (frames_ == 1) {
@@ -440,6 +498,20 @@ bool App::bench_step() {
 
 void App::bench_report() {
   if (bench_.empty()) return;
+  for (size_t first = 0; first < bench_.size() && bench_[first].stop;) {
+    size_t end = first, peak = 0, raised = 0, slow = 0;
+    std::vector<double> times;
+    while (end < bench_.size() && bench_[end].stop == bench_[first].stop) {
+      const auto& b = bench_[end++];
+      times.push_back(b.frame_ms);
+      peak = std::max(peak, b.building_vertices);
+      raised += b.relief; slow += b.frame_ms > 33;
+    }
+    std::sort(times.begin(), times.end());
+    std::fprintf(stderr, "stop %s: p95 %.2f ms, max %.2f ms, %zu over 33 ms, %zu peak building vertices, %zu/%zu frames with relief\n",
+                 bench_[first].stop, times[size_t(0.95 * double(times.size()))], times.back(), slow, peak, raised, times.size());
+    first = end;
+  }
   auto pct = [&](auto field, double q) {
     std::vector<double> v;
     for (const auto& b : bench_) v.push_back(b.*field);
@@ -476,6 +548,7 @@ void App::bench_report() {
 }
 
 void App::frame() {
+  const double frame_start = now_s();
   int ww, wh;
   glfwGetWindowSize(win_, &ww, &wh);
   cam_.w = ww;
@@ -606,6 +679,9 @@ void App::frame() {
   if (opt_.bench) {
     const double fe = now_s();
     BenchFrame b{};
+    b.stop = bench_stop_;
+    b.building_vertices = map_->building_vertices();
+    b.relief = cam_.raised() && cam_.h0 != 0;
     b.cpu_ms = (fe - f0) * 1000;
     b.take_ms = (f1 - f0) * 1000;
     b.need_ms = (fu0 - fn0) * 1000;
@@ -613,7 +689,9 @@ void App::frame() {
     b.prep_ms = (fe - f2) * 1000;
     map_->coverage(cam_, packs_, b.exact, b.holes);
     vk_->end_frame(nullptr);
-    b.frame_ms = (now_s() - f0) * 1000;
+    const double presented = now_s();
+    b.frame_ms = (presented - (bench_last_present_ ? bench_last_present_ : frame_start)) * 1000;
+    bench_last_present_ = presented;
     bench_.push_back(b);
     return;
   }
@@ -696,18 +774,18 @@ void App::poll_async() {
   task_tick();
   if (!mon_checked_ && fdata_ && ImGui::GetFrameCount() % 30 == 0) mon_check();
   if (fdata_req_.valid() && fdata_req_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-    if (auto j = fdata_req_.get()) {
-      try {
-        fdata_ = find::parse(*j);
+    try {
+      fdata_ = fdata_req_.get();
+      if (fdata_) {
         if (!col_key_.empty()) set_col(col_key_);
         set_rules(rules_);
         set_filter(filter_);  // provinces need the municipality list
         if (!find_toast_.empty()) toast(find_toast_ + ": " + std::to_string(fpass_.size()) + " municipalities match");
         find_toast_.clear();
         if (!cmp_names_wait_.empty()) cmp_names(std::exchange(cmp_names_wait_, std::string()));
-      } catch (const std::exception& e) {
-        toast(std::string("Find data unreadable: ") + e.what());
       }
+    } catch (const std::exception& e) {
+      toast(std::string("Find data unreadable: ") + e.what());
     }
   }
   for (auto it = area_req_.begin(); it != area_req_.end();) {
