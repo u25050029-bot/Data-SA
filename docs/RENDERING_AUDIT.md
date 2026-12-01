@@ -26,3 +26,39 @@ build/app/gsa.exe --data devdata --bench-cities --size 1920x1080 --settings buil
 python tools/devpack/make_3d_stress.py build/stress-data
 build/app/gsa.exe --data build/stress-data --bench3d --size 1280x820 --settings build/stress-test.json
 ```
+
+## Landmark icons and dense street views
+
+The base pack now supplies 442 real OpenStreetMap landmarks across the six sample areas. At street zoom the map draws category pictograms beside available names. Related categories share symbols, such as the education symbol for schools and colleges. The real extracts contain 20 of the 21 supported categories. The synthetic test includes all 21, including aerodromes. The home panel also shows an icon beside each of its ten topic names.
+
+![Cape Town Station, bus terminal, cafés and other landmarks on the tilted map](screenshots/cape-town-landmarks.png)
+
+### How the renderer was optimized
+
+1. **Make the workload repeatable.** Feed the same base pack to the previous and updated Windows release binaries, reset the settings for each run, and keep the GPU, viewport and camera script fixed. Run both the real 13-leg route and a separate six-second Krugersdorp pan and orbit. The latter fixture contains 9,216 generated landmarks, 57,600 buildings and 45 terrain tiles. Report frame intervals between presents and count landmark icons emitted after collision handling.
+2. **Separate startup from steady rendering.** The previous binary timed out after 100 seconds when the dense fixture opened at country scale. Its base pack begins at zoom 14. Tracing the tile selection path showed that the camera requested the minimum available tile zoom even when the country filled the screen. The updated renderer activates each pack at most one zoom below its minimum, retaining the existing stricter thresholds for buildings and parcels. Loading, prefetch, drawing and coverage measurements use that threshold.
+3. **Reduce work before placing labels.** Project each landmark anchor, discard it if its icon cannot touch the viewport, then look up its name, identity and symbol. Use the OpenStreetMap element ID to keep overlapping tile extracts from duplicating a marker. Icons compete for space with other labels and leave room around the interface. Each pictogram is rasterized once per atlas generation and shares the existing text texture.
+4. **Reduce work on curved street names.** Skip road-label tiles whose projected bounds miss the view. Calculate forward distances once and construct the reversed line only when a candidate needs it to read left to right. Emit glyphs directly into the output vertex buffer and roll back a partial run when a bend is too sharp.
+5. **Check the output.** Decode the real and synthetic vector tiles to count distinct IDs and category coverage. Check that the new atlas glyphs have visible, distinct silhouettes. Inspect a Cape Town frame with streets, station symbols, buildings, labels and the home panel together. Use the per-stop landmark count to check that the live benchmark exercised the icon path.
+
+To reproduce the dense case, choose a new output directory. The optional landmark generator requires the Python dependencies listed in `tools/devpack/make_base_sample.py`.
+
+```powershell
+python tools/devpack/make_3d_stress.py build/icon-stress --icon-side 32
+build/app/gsa.exe --data build/icon-stress --bench3d --size 1920x1080 --settings build/icon-run.json
+```
+
+### Paired runs on the RTX 2060 at 1920 × 1080
+
+Both builds used the same landmark-enriched tile files. Each workload ran twice per build, with build order reversed for the second pair. The previous build used generic dots and needed a street-level starting position for the dense orbit to get past startup. The updated build started from its default national view. The six-second orbit measurements exclude warm-up.
+
+| Workload | Build | FPS, runs 1 / 2 | p95 ms | p99 ms | Worst ms | Frames >33 ms | Peak visible icons |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| City route | Before | 164 / 165 | 6.6 / 6.4 | 7.8 / 7.5 | 25.2 / 24.4 | 0 | unmeasured |
+| City route | After | 165 | 6.6 / 6.7 | 7.5 / 7.4 | 36.6 / 27.0 | 1 / 0 | 115 / 117 |
+| Dense orbit | Before | 155 | 7.4 | 7.8 / 7.7 | 15.6 / 8.7 | 0 | unmeasured |
+| Dense orbit | After | 165 / 162 | 6.5 / 7.1 | 7.1 / 8.0 | 9.5 / 15.9 | 0 | 1713 / 1711 |
+
+The clearest improvement was startup on street-only packs. On the real route, typical frame times stayed close to the previous build while the updated renderer drew as many as 117 pictograms. The worst updated frame was 36.6 ms at Noordheuwel. The dense orbit drew up to 1,713 icons in one frame and had no frames above 33 ms in the two measured runs. Two repetitions on one machine do not establish a general FPS improvement.
+
+A further 2560 × 1440 run sent the full city camera route through the synthetic fixture. The Krugersdorp street leg peaked at 1,817 icons and 1,152,000 building vertices, with a 7.83 ms p95 and a 10.91 ms maximum. The whole route peaked at 26.3 ms. The fixture covers the Krugersdorp area only, so distant stops in this run measure the transition to an empty map. The real-city runs above use populated samples at all six destinations.

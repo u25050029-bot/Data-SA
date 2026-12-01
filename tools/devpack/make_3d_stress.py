@@ -58,16 +58,47 @@ def terrain(z, tx, ty):
     return png.getvalue()
 
 
+def landmark_pack(packs, cx, cy, side):
+    import mapbox_vector_tile
+    from shapely.geometry import Point
+    from make_base_sample import LANDMARKS
+
+    kinds = sorted(set.union(*LANDMARKS.values()))
+    tiles = {}
+    z = 14
+    for x in range(int(cx * 2**z) - 1, int(cx * 2**z) + 2):
+        for y in range(int(cy * 2**z) - 1, int(cy * 2**z) + 2):
+            features = []
+            for i in range(side**2):
+                kind = kinds[i % len(kinds)]
+                point = Point((i % side + .5) * 4096 / side, (i // side + .5) * 4096 / side)
+                props = dict(k=kind, name=f'Test {kind} {i}', id=f'{x}/{y}/{i}')
+                features.append(dict(geometry=point, properties=props))
+            blob = mapbox_vector_tile.encode(dict(name='poi', features=features))
+            tiles[zxy_to_tileid(z, x, y)] = gzip.compress(blob, mtime=0)
+    with (packs / 'base.pmtiles').open('wb') as f:
+        writer = Writer(f)
+        for tile_id, payload in sorted(tiles.items()):
+            writer.write_tile(tile_id, payload)
+        writer.finalize(dict(tile_type=TileType.MVT, tile_compression=Compression.GZIP),
+                        dict(name='Synthetic landmark icons', vector_layers=[dict(id='poi')]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--side", type=int, choices=range(8, 129), default=80, metavar="8..128")
+    parser.add_argument("--icon-side", type=int, choices=range(1, 65), metavar="1..64",
+                        help="add a square grid of labelled landmarks per street tile (requires the base sample dependencies)")
     args = parser.parse_args()
     # Require a new directory so the generated packs cannot replace production data.
     packs = args.directory / "packs"
     packs.mkdir(parents=True, exist_ok=False)
     cx = (27.77 + 180) / 360
     cy = (1 - math.asinh(math.tan(math.radians(-26.10))) / math.pi) / 2
+    if args.icon_side:
+        landmark_pack(packs, cx, cy, args.icon_side)
+        print(f"{9 * args.icon_side**2:,} synthetic landmarks")
     for name, zooms in [("buildings", [12]), ("dem", range(6, 11))]:
         rects = buildings(args.side) if name == "buildings" else None
         tiles = []

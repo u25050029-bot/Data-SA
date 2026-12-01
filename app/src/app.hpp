@@ -408,7 +408,7 @@ class App {
   struct BenchFrame {
     double cpu_ms, frame_ms, take_ms, need_ms, ui_ms, prep_ms, exact, holes;
     const char* stop = nullptr;
-    size_t building_vertices = 0;
+    size_t building_vertices = 0, landmarks = 0;
     bool relief = false;
   };
   const char* bench_stop_ = nullptr;

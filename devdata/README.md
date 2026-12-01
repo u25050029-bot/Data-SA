@@ -68,7 +68,7 @@ it contains `buildings`, `dem`, `raster-relief`, `base`, `places` and `h3`.
 
 | Pack | Coverage |
 | --- | --- |
-| `base` | 3,441 distinct OSM road ways in six city extracts, plus settlement labels. Zoom 5–14, with streets from zoom 10 and service roads at 14. |
+| `base` | 3,441 distinct OSM road ways and 442 landmarks in six city extracts, plus settlement labels. Zoom 5–14, with streets from zoom 10 and service roads at 14. |
 | `places` | 49 named settlements, derived from the development gazetteer and the six sample locations. |
 | `h3` | Counts of sampled road ways by midpoint at H3 resolutions 5–9. Each way contributes once at each resolution. Boundary cells have partial coverage. |
 

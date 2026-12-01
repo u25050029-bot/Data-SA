@@ -256,3 +256,21 @@ TEST_CASE("map label fade gates") {
   CHECK(map_labels::fade(6.6, 6.6) == 1);
   CHECK(map_labels::fade(6.25, 6.6) == doctest::Approx(0.5));
 }
+
+TEST_CASE("landmark pictograms contain distinct silhouettes and retain their atlas entries") {
+  Atlas atlas;
+  std::vector<std::vector<uint8_t>> silhouettes;
+  for (int i = int(Icon::Health); i <= int(Icon::Pin); ++i) {
+    const auto kind = static_cast<Icon>(i);
+    const Glyph g = atlas.icon(kind);
+    REQUIRE(g.valid);
+    std::vector<uint8_t> mask;
+    for (int y = int(g.v0 * Atlas::kSize); y < int(g.v1 * Atlas::kSize); ++y)
+      for (int x = int(g.u0 * Atlas::kSize); x < int(g.u1 * Atlas::kSize); ++x)
+        mask.push_back(atlas.pixels()[size_t(y) * Atlas::kSize + x] >= Atlas::kOnEdge);
+    CHECK(std::count(mask.begin(), mask.end(), 1) > 40);
+    CHECK(std::find(silhouettes.begin(), silhouettes.end(), mask) == silhouettes.end());
+    silhouettes.push_back(std::move(mask));
+    CHECK(atlas.icon(kind).u0 == g.u0);
+  }
+}

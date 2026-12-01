@@ -85,6 +85,7 @@ class MapRenderer {
   void set_terrain(std::shared_ptr<const geo::HeightField> f);
 
   bool labels_animating() const { return engine_.animating(); }
+  size_t landmarks_drawn() const { return engine_.landmarks_drawn(); }
   size_t labels_placed() const { return engine_.placed(); }
   // The facility icon under a screen point (logical pixels), from the last prepare().
   const map_labels::FeatureRef* pick_icon(double sx, double sy) const;

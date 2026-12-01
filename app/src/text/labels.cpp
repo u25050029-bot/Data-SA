@@ -164,7 +164,7 @@ bool Engine::place_line(const LineLabel& l, const Run& run, size_t, float d, con
   float prev_angle = 0;
   bool first = true;
   boxes.clear();
-  std::vector<Vertex> tmp;
+  const size_t first_vertex = out ? out->size() : 0;
   for (const auto& sg : run.glyphs) {
     const float c = start + sg.x + sg.adv / 2;
     while (seg + 2 < cum.size() && cum[seg + 1] < c) ++seg;
@@ -175,7 +175,10 @@ bool Engine::place_line(const LineLabel& l, const Run& run, size_t, float d, con
     if (!first) {
       float turn = std::abs(angle - prev_angle);
       if (turn > kPi) turn = 2 * kPi - turn;
-      if (turn > max_bend) return false;
+      if (turn > max_bend) {
+        if (out) out->resize(first_vertex);
+        return false;
+      }
     }
     first = false;
     prev_angle = angle;
@@ -187,9 +190,8 @@ bool Engine::place_line(const LineLabel& l, const Run& run, size_t, float d, con
     const float qy0 = sg.g.y0 * s + base_off, qy1 = sg.g.y1 * s + base_off;
     auto rot = [&](float qx, float qy) { return std::array<float, 2>{px + qx * co - qy * si, py + qx * si + qy * co}; };
     const std::array<float, 2> q[4] = {rot(qx0, qy0), rot(qx1, qy0), rot(qx1, qy1), rot(qx0, qy1)};
-    quad(tmp, q, sg.g, fill, halo, hw);
+    quad(*out, q, sg.g, fill, halo, hw);
   }
-  if (out) out->insert(out->end(), tmp.begin(), tmp.end());
   return true;
 }
 
@@ -215,7 +217,7 @@ const Run& Engine::shaped(const Style& st, const std::string& text) {
 void Engine::finish(double dt, std::vector<Vertex>& out) {
   out.clear();
   animating_ = false;
-  placed_ = 0;
+  placed_ = landmarks_drawn_ = 0;
   auto blocked = [&](const Rect& r) {
     if (!r.inside(view_)) return true;
     for (const auto& b : blockers_)
@@ -299,6 +301,7 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
       }
       const float a = l.text.empty() ? 0 : step(l.key, text_ok, dt);
       if (icon_ok && l.icon) {
+        if (l.landmark) ++landmarks_drawn_;
         emit_point(l, run, tx, ty, 0, false, true, icons);
         if (l.pick >= 0) hits_.push_back({icon_box, l.pick});
       }
@@ -317,18 +320,15 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
       if (x1 < view_.x0 || x0 > view_.x1 || y1 < view_.y0 || y0 > view_.y1) continue;
     }
     std::vector<float> cum{0};
+    cum.reserve(l.pts.size());
     for (size_t i = 1; i < l.pts.size(); ++i)
       cum.push_back(cum.back() + std::hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1]));
     const float total = cum.back();
     const Run& run = shaped(l.style, l.text);
     if (run.width + 8 > total) continue;
     // the reversed line, for anchors where the forward direction would put the text upside down
-    LineLabel rev = l;
-    std::reverse(rev.pts.begin(), rev.pts.end());
-    std::vector<float> rcum{0};
-    for (size_t i = 1; i < rev.pts.size(); ++i)
-      rcum.push_back(rcum.back() + std::hypot(rev.pts[i][0] - rev.pts[i - 1][0], rev.pts[i][1] - rev.pts[i - 1][1]));
-
+    std::optional<LineLabel> rev;
+    std::vector<float> rcum;
     auto point_at = [&](float d) {
       size_t s = 0;
       while (s + 2 < cum.size() && cum[s + 1] < d) ++s;
@@ -358,7 +358,13 @@ void Engine::finish(double dt, std::vector<Vertex>& out) {
       // keep the text upright: read left to right
       const auto a0 = point_at(std::max(0.0f, d - run.width / 2)), a1 = point_at(std::min(total, d + run.width / 2));
       const bool flip = a1[0] < a0[0];
-      const LineLabel& use = flip ? rev : l;
+      if (flip && !rev) {
+        rev.emplace(l);
+        std::reverse(rev->pts.begin(), rev->pts.end());
+        rcum.reserve(cum.size());
+        for (auto dist = cum.rbegin(); dist != cum.rend(); ++dist) rcum.push_back(total - *dist);
+      }
+      const LineLabel& use = flip ? *rev : l;
       const auto& ucum = flip ? rcum : cum;
       const float ud = flip ? total - d : d;
       if (hold_ && !last_on_.count(key)) near = true;

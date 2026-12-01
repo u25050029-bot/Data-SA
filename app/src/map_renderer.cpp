@@ -607,7 +607,7 @@ void MapRenderer::prepare(const geo::Camera& cam, const std::vector<PackZoom>& p
   raster_draws_.clear();
   for (const auto& rp : style_.rasters) {
     auto p = std::find_if(packs.begin(), packs.end(), [&](const PackZoom& z) { return z.pack == rp; });
-    if (p == packs.end()) continue;
+    if (p == packs.end() || cam.zoom < p->show_from) continue;
     float alpha = layers::raster_opacity(rp, cam.zoom);
     if (rp == "raster-relief" && cam.raised()) alpha = std::max(alpha, 0.6f);  // the 3D terrain skin (website patch_3d2)
     if (alpha <= 0.01f) continue;

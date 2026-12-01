@@ -1,6 +1,8 @@
 #include "atlas.hpp"
 
 #include <algorithm>
+#include <array>
+#include <initializer_list>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -126,7 +128,99 @@ namespace {
 
 // Signed distance to an icon outline in base pixels, negative inside; (x, y) relative to the centre.
 float icon_distance(Icon kind, float x, float y, float r) {
+  // Rasterize each pictogram into the shared atlas once. Stroke coordinates span -6..6.
+  float distance = r * 4;
+  auto stroke = [&](std::initializer_list<std::array<float, 2>> points) {
+    auto prev = points.begin();
+    for (auto it = prev + 1; it != points.end(); prev = it++) {
+      const float scale = r / 6, ax = (*prev)[0] * scale, ay = (*prev)[1] * scale;
+      const float dx = (*it)[0] * scale - ax, dy = (*it)[1] * scale - ay;
+      const float t = std::clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+      distance = std::min(distance, std::hypot(x - ax - t * dx, y - ay - t * dy) - scale * 0.75f);
+    }
+  };
   switch (kind) {
+    case Icon::Health:
+      stroke({{-5, -1}, {-5, -3}, {-3, -5}, {0, -3}, {3, -5}, {5, -3}, {5, -1}, {0, 5}, {-5, -1}});
+      return distance;
+    case Icon::Education:
+      stroke({{-5, -2}, {0, -5}, {5, -2}, {0, 1}, {-5, -2}});
+      stroke({{-3, 0}, {-3, 3}, {0, 5}, {3, 3}, {3, 0}});
+      return distance;
+    case Icon::Book:
+      stroke({{-5, -4}, {-2, -4}, {0, -2}, {2, -4}, {5, -4}, {5, 3}, {2, 3}, {0, 5}, {-2, 3}, {-5, 3}, {-5, -4}});
+      stroke({{0, -2}, {0, 5}});
+      return distance;
+    case Icon::Shield:
+      stroke({{-4, -4}, {0, -5}, {4, -4}, {4, 0}, {3, 3}, {0, 5}, {-3, 3}, {-4, 0}, {-4, -4}});
+      return distance;
+    case Icon::Flame:
+      stroke({{0, -5}, {4, 0}, {4, 3}, {2, 5}, {-2, 5}, {-4, 2}, {-3, -1}, {-2, 0}, {0, -5}});
+      return distance;
+    case Icon::Civic:
+      stroke({{-5, -2}, {0, -5}, {5, -2}, {-5, -2}});
+      stroke({{-3, 0}, {-3, 3}});
+      stroke({{0, 0}, {0, 3}});
+      stroke({{3, 0}, {3, 3}});
+      stroke({{-5, 5}, {5, 5}});
+      return distance;
+    case Icon::Basket:
+      stroke({{-5, -1}, {5, -1}, {3, 4}, {-3, 4}, {-5, -1}});
+      stroke({{-3, -1}, {0, -5}, {3, -1}});
+      return distance;
+    case Icon::Fuel:
+      stroke({{-5, 5}, {-5, -4}, {0, -4}, {0, 5}});
+      stroke({{-5, 0}, {0, 0}});
+      stroke({{0, 0}, {2, 0}, {2, 3}, {4, 3}, {4, -1}, {2, -4}});
+      return distance;
+    case Icon::Train:
+      stroke({{-4, 2}, {-4, -3}, {-2, -5}, {2, -5}, {4, -3}, {4, 2}, {-4, 2}});
+      stroke({{-4, -1}, {4, -1}});
+      stroke({{-2, 2}, {-4, 5}});
+      stroke({{2, 2}, {4, 5}});
+      return distance;
+    case Icon::Plane:
+      stroke({{0, 5}, {0, -5}});
+      stroke({{-5, 1}, {0, -2}, {5, 1}});
+      stroke({{-2, 5}, {0, 4}, {2, 5}});
+      return distance;
+    case Icon::Worship:
+      stroke({{-5, 5}, {-5, 0}, {0, -4}, {5, 0}, {5, 5}, {-5, 5}});
+      stroke({{-1, 5}, {-1, 2}, {1, 2}, {1, 5}});
+      return distance;
+    case Icon::Cup:
+      stroke({{-5, -2}, {2, -2}, {2, 1}, {0, 3}, {-3, 3}, {-5, 1}, {-5, -2}});
+      stroke({{2, -2}, {5, -2}, {5, 0}, {2, 1}});
+      stroke({{-5, 5}, {3, 5}});
+      return distance;
+    case Icon::Dining:
+      stroke({{-4, -5}, {-4, -1}, {-1, -1}, {-1, -5}});
+      stroke({{-2.5f, -1}, {-2.5f, 5}});
+      stroke({{4, 5}, {4, -5}, {2, -2}, {2, 0}, {4, 0}});
+      return distance;
+    case Icon::Stage:
+      stroke({{-5, -4}, {5, -4}, {5, 4}});
+      stroke({{-5, 4}, {-5, -4}, {-2, -3}, {-3, 0}, {-5, 2}});
+      stroke({{5, -4}, {2, -3}, {3, 0}, {5, 2}});
+      stroke({{-5, 5}, {5, 5}});
+      return distance;
+    case Icon::Bus:
+      stroke({{-4, 3}, {-4, -4}, {4, -4}, {4, 3}, {-4, 3}});
+      stroke({{-4, 0}, {4, 0}});
+      stroke({{-3, 3}, {-3, 5}});
+      stroke({{3, 3}, {3, 5}});
+      return distance;
+    case Icon::Viewpoint:
+      stroke({{-5, 2}, {0, -3}, {5, 2}, {-5, 2}});
+      stroke({{0, -3}, {2, -5}, {5, -1}});
+      return distance;
+    case Icon::Tree:
+      stroke({{0, -5}, {4, 0}, {2, 0}, {5, 3}, {-5, 3}, {-2, 0}, {-4, 0}, {0, -5}});
+      stroke({{0, 3}, {0, 5}});
+      return distance;
+    case Icon::Pin:
+      stroke({{-4, -2}, {-3, -4}, {0, -5}, {3, -4}, {4, -2}, {4, 0}, {0, 5}, {-4, 0}, {-4, -2}});
+      return distance;
     case Icon::Circle:
       return std::sqrt(x * x + y * y) - r;
     case Icon::Square: {

@@ -327,25 +327,37 @@ void App::ui_home() {
 
 // Wrap the topics as the docked or floating panel changes width.
 void App::ui_topic_chips() {
-  static const std::pair<const char*, const char*> shortn[] = {{"start", "Overview"}, {"grid", "Grid"},     {"vote", "Elections"},
-                                                               {"water", "Water"},    {"prop", "Property"}, {"land", "Farms"},
-                                                               {"places", "Places"},  {"move", "Travel"},   {"nature", "Nature"},
-                                                               {"risk", "Hazards"}};
+  using I = icons::Id;
+  struct TopicChip { const char* id; const char* name; I icon; };
+  static constexpr TopicChip chips[] = {
+      {"start", "Overview", I::Globe}, {"grid", "Grid", I::Bolt}, {"vote", "Elections", I::Bars},
+      {"water", "Water", I::Drop}, {"prop", "Property", I::House}, {"land", "Farms", I::Wheat},
+      {"places", "Places", I::Pin}, {"move", "Travel", I::Plane}, {"nature", "Nature", I::Leaf},
+      {"risk", "Hazards", I::Alert}};
   ImGui::PushFont(font_head_);
   ImGui::TextUnformatted("Map topics");
   ImGui::PopFont();
   const float avail = ImGui::GetContentRegionAvail().x;
   const float gap = ImGui::GetStyle().ItemSpacing.x;
-  const int cols = std::clamp(int((avail + gap) / 78), 1, 5);
+  const int cols = std::clamp(int((avail + gap) / 96), 1, 5);
   const float width = (avail - float(cols - 1) * gap) / float(cols);
   int column = 0;
   for (const auto& tp : layers::topics()) {
     const char* nm = tp.name;
-    for (const auto& [id, n] : shortn)
-      if (std::string(tp.id) == id) nm = n;
+    I icon = I::Layers;
+    for (const auto& def : chips) {
+      if (std::string_view(tp.id) == def.id) { nm = def.name; icon = def.icon; break; }
+    }
     if (column) ImGui::SameLine(0, gap);
-    const std::string id = std::string(nm) + "##tc" + tp.id;
-    if (chip(id.c_str(), lstate_.topic == tp.id, ImVec2(width, 28))) set_topic(tp.id);
+    const std::string id = std::string("##tc") + tp.id;
+    const bool selected = lstate_.topic == tp.id;
+    if (chip(id.c_str(), selected, ImVec2(width, 28))) set_topic(tp.id);
+    const auto pos = ImGui::GetItemRectMin();
+    const auto label = ImGui::CalcTextSize(nm);
+    const float left = pos.x + (width - label.x - 20) * 0.5f;
+    auto* dl = ImGui::GetWindowDrawList();
+    icons::draw(dl, icon, {left + 7, pos.y + 14}, 14, u32(selected ? kAccent : kMuted));
+    dl->AddText({left + 20, pos.y + (28 - label.y) * 0.5f}, u32(selected ? kInk : kMuted), nm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (%s)", tp.blurb, tp.key);
     column = (column + 1) % cols;
   }

@@ -20,7 +20,7 @@ struct Glyph {
   float advance = 0;                     // base-size pixels
 };
 
-enum class Icon { Square, Circle, Diamond, Triangle };
+enum class Icon { Square, Circle, Diamond, Triangle, Health, Education, Book, Shield, Flame, Civic, Basket, Fuel, Train, Plane, Worship, Cup, Dining, Stage, Bus, Viewpoint, Tree, Pin };
 
 class Atlas {
  public:

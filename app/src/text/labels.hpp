@@ -59,6 +59,7 @@ struct PointLabel {
   int priority = 0;         // lower places first
   float opacity = 1;        // zoom fade of the feature itself
   std::optional<IconSpec> icon;
+  bool landmark = false;
   bool icon_overlap = true; // icons always draw (they still block text)
   bool text_optional = true;  // with an icon: drop the text and keep the icon when the text has no room
   int pick = -1;            // caller's id for hit testing the icon
@@ -125,6 +126,8 @@ class Engine {
   bool animating() const { return animating_; }
   // The pick id of the icon under a screen point (last drawn wins), or -1.
   int hit(float x, float y, float slop = 3) const;
+  const Rect& view() const { return view_; }
+  size_t landmarks_drawn() const { return landmarks_drawn_; }
   size_t placed() const { return placed_; }
   // Boxes the labels and icons of the last frame took, for tests and debugging.
   const CollisionIndex& collisions() const { return index_; }
@@ -162,7 +165,7 @@ class Engine {
   std::unordered_map<std::string, uint8_t> last_on_, now_on_;  // placed keys: bit 1 text, 2 icon, 4 text left of icon
   uint64_t frame_ = 0;
   bool animating_ = false;
-  size_t placed_ = 0;
+  size_t placed_ = 0, landmarks_drawn_ = 0;
   std::vector<std::pair<Rect, int>> hits_;
 };
 

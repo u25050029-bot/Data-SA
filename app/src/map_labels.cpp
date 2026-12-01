@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "mesh.hpp"
 
@@ -111,6 +112,7 @@ void grid(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const 
   }
   if (const auto* l = t.tile->layer("line"); l && ms.lines) {
     const text::Rect owner = owner_rect(t);
+    if (!owner.overlaps(engine.view())) return;
     int fi = 0;
     for (const auto& f : l->features) {
       ++fi;
@@ -146,6 +148,19 @@ void grid(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const 
 }
 
 // The base map: towns by rank, landmarks from zoom 15 and street names along the roads.
+text::Icon landmark_icon(const std::string& kind) {
+  using I = text::Icon;
+  static const std::unordered_map<std::string, I> symbols{
+      {"hospital", I::Health}, {"clinic", I::Health}, {"school", I::Education},
+      {"university", I::Education}, {"college", I::Education}, {"library", I::Book},
+      {"police", I::Shield}, {"fire_station", I::Flame}, {"townhall", I::Civic}, {"museum", I::Civic},
+      {"supermarket", I::Basket}, {"fuel", I::Fuel}, {"station", I::Train}, {"aerodrome", I::Plane},
+      {"place_of_worship", I::Worship}, {"cafe", I::Cup}, {"restaurant", I::Dining},
+      {"theatre", I::Stage}, {"bus_station", I::Bus}, {"viewpoint", I::Viewpoint}, {"park", I::Tree}};
+  const auto it = symbols.find(kind);
+  return it == symbols.end() ? I::Pin : it->second;
+}
+
 void base(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const Fonts& fonts, text::Engine& engine) {
   const uint32_t halo = style::hex("#070d12", 0.96f).packed();
   const bool overview = t.id.z < 10;
@@ -179,13 +194,19 @@ void base(const TileOnScreen& t, const layers::MapStyle& ms, double zoom, const 
       const auto& p = f.parts[0][0];
       if (!owns(p)) continue;
       text::PointLabel c;
-      c.key = "poi:" + f.str("name") + std::to_string(int(p.x * 4096)) + "," + std::to_string(int(p.y * 4096));
-      c.text = zoom >= 15.5 ? f.str("name") : std::string();
       at(t, p.x, p.y, c.x, c.y);
+      if (!text::Rect{c.x-8, c.y-8, c.x+8, c.y+8}.overlaps(engine.view())) continue;
+      c.landmark = true;
+      const auto kind = f.str("k");
+      const auto id = f.str("id");
+      c.key = id.empty() ? "poi:" + std::to_string(t.id.z) + "/" + std::to_string(t.id.x) +
+          "/" + std::to_string(t.id.y) + "/" + kind + f.str("name") + std::to_string(int(p.x * 4096)) + "," + std::to_string(int(p.y * 4096)) : "poi:" + id;
+      c.text = zoom >= 15.5 ? f.str("name") : std::string();
       text::IconSpec ic;
-      ic.kind = text::Icon::Circle;
-      ic.radius = 3.6f;
-      ic.fill = style::poi(f.str("k")).packed();
+      ic.kind = landmark_icon(kind);
+      ic.radius = 7.5f;
+      c.icon_overlap = false;
+      ic.fill = style::poi(kind).packed();
       ic.halo = bg;
       ic.halo_px = 1.4f;
       c.icon = ic;

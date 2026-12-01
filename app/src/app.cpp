@@ -94,9 +94,13 @@ App::App(AppOptions opt) : opt_(std::move(opt)) {
       // plots draw from 12.5 as on the website, buildings from 13
       pack_ids.push_back(id);
       if (id == "admin" || id == "base" || id == "buildings" || layers::is_plot_pack(id) || id == "grid" || id.rfind("web-", 0) == 0 ||
-          is_raster_pack(id))
-        all_packs_.push_back({id, p.value("minzoom", 0), p.value("maxzoom", 14),
-                              id == "buildings" ? 13.0 : layers::is_plot_pack(id) ? 12.5 : 0.0});
+          is_raster_pack(id)) {
+        const int minzoom = p.value("minzoom", 0);
+        const double display_zoom = id == "buildings" ? 13.0 : layers::is_plot_pack(id) ? 12.5 : 0.0;
+        // Allow one level of underzoom. A street-only pack would otherwise request
+        // millions of tiles when the initial camera shows the whole country.
+        all_packs_.push_back({id, minzoom, p.value("maxzoom", 14), std::max(display_zoom, minzoom - 1.0)});
+      }
       auto& names = pack_layers_[id];
       for (const auto& l : p.value("layers", json::array())) {
         if (l.is_string()) names.push_back(l.get<std::string>());
@@ -426,7 +430,7 @@ bool App::bench_step() {
         {"Cape Town revisit", 18.424, -33.925, 15.5, 55, 0, 1.4, true},
         {"Roodepoort revisit", 27.873, -26.162, 16, 55, 170, 1.4, true}};
     if (bench_t0_ == 0) {
-      lstate_.buildings = lstate_.terrain = true;
+      lstate_.landmarks = lstate_.buildings = lstate_.terrain = true;
       apply_layers();
       bench_t0_ = now;
       bench_leg_ = -1;
@@ -499,17 +503,18 @@ bool App::bench_step() {
 void App::bench_report() {
   if (bench_.empty()) return;
   for (size_t first = 0; first < bench_.size() && bench_[first].stop;) {
-    size_t end = first, peak = 0, raised = 0, slow = 0;
+    size_t end = first, peak = 0, landmarks = 0, raised = 0, slow = 0;
     std::vector<double> times;
     while (end < bench_.size() && bench_[end].stop == bench_[first].stop) {
       const auto& b = bench_[end++];
       times.push_back(b.frame_ms);
+      landmarks = std::max(landmarks, b.landmarks);
       peak = std::max(peak, b.building_vertices);
       raised += b.relief; slow += b.frame_ms > 33;
     }
     std::sort(times.begin(), times.end());
-    std::fprintf(stderr, "stop %s: p95 %.2f ms, max %.2f ms, %zu over 33 ms, %zu peak building vertices, %zu/%zu frames with relief\n",
-                 bench_[first].stop, times[size_t(0.95 * double(times.size()))], times.back(), slow, peak, raised, times.size());
+    std::fprintf(stderr, "stop %s: p95 %.2f ms, max %.2f ms, %zu over 33 ms, %zu peak building vertices, %zu/%zu frames with relief, %zu peak landmark icons\n",
+                 bench_[first].stop, times[size_t(0.95 * double(times.size()))], times.back(), slow, peak, raised, times.size(), landmarks);
     first = end;
   }
   auto pct = [&](auto field, double q) {
@@ -680,6 +685,7 @@ void App::frame() {
     const double fe = now_s();
     BenchFrame b{};
     b.stop = bench_stop_;
+    b.landmarks = map_->landmarks_drawn();
     b.building_vertices = map_->building_vertices();
     b.relief = cam_.raised() && cam_.h0 != 0;
     b.cpu_ms = (fe - f0) * 1000;

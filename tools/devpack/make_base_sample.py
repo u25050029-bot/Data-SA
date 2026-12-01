@@ -20,6 +20,18 @@ from make_city_samples import CITIES, write_pack
 ROAD_CLASSES = dict(motorway=0, trunk=1, primary=2, secondary=3, tertiary=4,
                    unclassified=5, residential=6, living_street=6, service=7, track=7)
 
+LANDMARKS = {
+    'amenity': {'hospital', 'clinic', 'school', 'university', 'college', 'library',
+                'townhall', 'fire_station', 'police', 'fuel', 'place_of_worship',
+                'cafe', 'restaurant', 'theatre', 'bus_station'},
+    'shop': {'supermarket'}, 'railway': {'station'}, 'aeroway': {'aerodrome'},
+    'tourism': {'museum', 'viewpoint'}, 'leisure': {'park'},
+}
+
+
+def landmark_kind(tags):
+    return next((tags[key] for key, values in LANDMARKS.items() if tags.get(key) in values), None)
+
 
 def project(lon, lat):
     return (lon + 180) / 360, 0.5 + math.asinh(math.tan(math.radians(lat))) / (2 * math.pi)
@@ -68,9 +80,27 @@ def main(out, cache):
         add(base, 'place', point, dict(name=name, r=rank), 5 if rank <= 2 else 10)
     road_cells = defaultdict(int)
     seen = set()
+    landmark_ids = set()
     for city, _, _ in CITIES:
         root = ET.parse(cache / (city + '.osm')).getroot()
         nodes = {n.get('id'): project(float(n.get('lon')), float(n.get('lat'))) for n in root.findall('node')}
+        for el in root:
+            if el.tag not in ('node', 'way'):
+                continue
+            tags = {t.get('k'): t.get('v') for t in el.findall('tag')}
+            kind = landmark_kind(tags)
+            key = el.tag + '/' + el.get('id')
+            if not kind or key in landmark_ids:
+                continue
+            if el.tag == 'node':
+                point = Point(nodes[el.get('id')])
+            else:
+                coords = [nodes.get(nd.get('ref')) for nd in el.findall('nd')]
+                if len(coords) < 4 or coords[0] != coords[-1] or None in coords:
+                    continue
+                point = Polygon(coords).representative_point()
+            add(base, 'poi', point, dict(k=kind, name=tags.get('name', ''), id=key), 14)
+            landmark_ids.add(key)
         for way in root.findall('way'):
             tags = {t.get('k'): t.get('v') for t in way.findall('tag')}
             road = tags.get('highway', '').removesuffix('_link')
@@ -102,7 +132,7 @@ def main(out, cache):
     save(out, 'places', places, 'Grid of SA development gazetteer', 'Selected South African settlements')
     save(out, 'base', base, '© OpenStreetMap contributors (ODbL), Grid of SA development gazetteer',
          'Selected settlements and six city street extracts')
-    print(len(names), 'places;', len(seen), 'road ways')
+    print(len(names), 'places;', len(seen), 'road ways;', len(landmark_ids), 'landmarks')
 
 
 if __name__ == '__main__':
