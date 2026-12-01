@@ -79,3 +79,17 @@ The short reproduction uses the same settings contents for every launch. Run eac
 '{"base":{"landmarks":true,"buildings":true,"terrain":true},"filter":{"prov":["GT"]}}' | Set-Content build/hitch-test.json
 build/app/gsa.exe --bench-cities --frames 40 --data devdata --size 1920x1080 --settings build/hitch-test.json
 ```
+
+### Cold-start verification
+
+| First 40 frames at Noordheuwel | Baseline | 0.1.1 candidate |
+| --- | ---: | ---: |
+| Fresh launches | 8 | 12 |
+| Median time to restore rules and filters | 4.14 ms | 0.02 ms |
+| Median of the per-launch worst frame | 28.25 ms | 24.15 ms |
+| Worst frame across launches | 36.7 ms | 32.5 ms |
+| Frames over 33 ms | 1 of 320 | 0 of 480 |
+
+The median first-frame UI font-backend cost was 19.85 ms before the fix. It rounded to 0.00 ms in the candidate. The tests restarted the process while retaining normal OS and driver caches. These timings are specific to this machine and workload.
+
+Two additional six-city runs averaged 164 and 165 FPS. Neither Noordheuwel opening exceeded 33 ms. The first run had a separate 41.07 ms frame during the Krugersdorp pullback. Of that frame, 40.43 ms elapsed entering the Vulkan frame before uploads began, which includes waiting for a fence and acquiring a swapchain image. The trace does not distinguish those two waits. The second run peaked at 16.8 ms across the entire route. Both native test suites passed.
