@@ -352,6 +352,9 @@ class App {
   bool filter_vote_tab_ = false;
   void set_filter(const layers::Filters& f);
   void ui_panel_filter();
+  void refresh_rules();
+  void refresh_province_filter();
+  void refresh_colours();
   void set_rules(std::vector<find::Rule> r);
   layers::MapStyle map_style_now() const;
   char view_name_[64] = {};

@@ -34,7 +34,7 @@ class TextRenderer {
   VkPipeline pipeline_ = VK_NULL_HANDLE;
   bool initialised_ = false;  // image has left VK_IMAGE_LAYOUT_UNDEFINED
   vk::Buffer verts_[vk::Context::kFramesInFlight];
-  uint64_t slot_ = 0;
+  vk::Buffer atlas_staging_[vk::Context::kFramesInFlight];
 };
 
 }  // namespace gsa

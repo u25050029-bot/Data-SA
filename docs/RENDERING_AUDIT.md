@@ -62,3 +62,20 @@ Both builds used the same landmark-enriched tile files. Each workload ran twice 
 The clearest improvement was startup on street-only packs. On the real route, typical frame times stayed close to the previous build while the updated renderer drew as many as 117 pictograms. The worst updated frame was 36.6 ms at Noordheuwel. The dense orbit drew up to 1,713 icons in one frame and had no frames above 33 ms in the two measured runs. Two repetitions on one machine do not establish a general FPS improvement.
 
 A further 2560 × 1440 run sent the full city camera route through the synthetic fixture. The Krugersdorp street leg peaked at 1,817 icons and 1,152,000 building vertices, with a 7.83 ms p95 and a 10.91 ms maximum. The whole route peaked at 26.3 ms. The fixture covers the Krugersdorp area only, so distant stops in this run measure the transition to an empty map. The real-city runs above use populated samples at all six destinations.
+
+## Version 0.1.1 · Noordheuwel startup hitch
+
+The 36.6 ms frame in the landmark audit was the second presented frame. Its original profile grouped 16.2 ms under tile requests and 13.0 ms under labels and drawing. These timers covered several unrelated operations. To isolate the work, the benchmark now records time spent requesting tiles, processing completed background jobs, initializing the UI font backend, preparing labels, acquiring a Vulkan frame, uploading resources, recording draw commands and submitting/presenting. The last group also includes benchmark coverage accounting. The benchmark prints the first five frames and any frame over 33 ms.
+
+With an optimized Windows build, the same RTX 2060, a 1920 × 1080 window, ten local packs and a fresh process for each trial, one of eight baseline launches reproduced a 36.73 ms second frame. Tile requests took 0.98 ms. Processing completed jobs took 11.67 ms, including 7.21 ms restoring the saved rules and filter. Map preparation took a further 11.06 ms. The first frame separately spent 19.61 ms inside the UI font backend. The trace establishes overlapping costs; it cannot attribute the remaining time to a single GPU operation.
+
+- When the municipal dataset arrives, rebuild the in-memory province filter, rule matches and map colours directly. The previous path called the same setters used for user edits, synchronously serializing and replacing the settings file twice, or three times with a saved colour measure. Explicit edits still save normally.
+- Build the ImGui font texture and common street-label glyphs during initialization. This moves first-use work ahead of interactive rendering. Startup-frame measurements exclude this initialization, so they do not measure time from launch to first paint.
+- Keep one mapped atlas upload buffer per Vulkan frame in flight. Each slot is reused only after its fence signals. This costs 2 MiB of persistent staging memory and avoids allocating, mapping and retiring a 1 MiB buffer for each glyph atlas update.
+
+The short reproduction uses the same settings contents for every launch. Run each command from the repository root after building the app. Use the full route without the frame cap to check later transitions.
+
+```powershell
+'{"base":{"landmarks":true,"buildings":true,"terrain":true},"filter":{"prov":["GT"]}}' | Set-Content build/hitch-test.json
+build/app/gsa.exe --bench-cities --frames 40 --data devdata --size 1920x1080 --settings build/hitch-test.json
+```

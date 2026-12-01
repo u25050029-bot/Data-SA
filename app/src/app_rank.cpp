@@ -67,8 +67,7 @@ std::string App::col_fmt(double v) const {
 }
 
 // COL key: colour every municipality by the measure in five equal-count bands (empty: off)
-void App::set_col(const std::string& key) {
-  col_key_ = col_label(key) ? key : std::string();
+void App::refresh_colours() {
   col_map_.clear();
   if (!col_key_.empty() && fdata_) {
     const auto* m = find::measure(col_key_);
@@ -89,6 +88,11 @@ void App::set_col(const std::string& key) {
       }
     }
   }
+}
+
+void App::set_col(const std::string& key) {
+  col_key_ = col_label(key) ? key : std::string();
+  refresh_colours();
   if (opt_.screenshot.empty()) {
     settings_->data()["col"] = col_key_;
     settings_->save();

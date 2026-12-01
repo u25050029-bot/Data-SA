@@ -382,6 +382,8 @@ void App::init_imgui() {
   ii.ImageCount = std::max(2u, vk_->image_count());
   ii.MSAASamples = vk_->samples();
   ImGui_ImplVulkan_Init(&ii);
+  // The backend otherwise builds and uploads the UI atlas inside the first NewFrame.
+  ImGui_ImplVulkan_CreateFontsTexture();
 }
 
 // ------------------------------------------------------------------ loop
@@ -392,7 +394,10 @@ int App::run() {
       glfwPollEvents();
       frame();
       ++frames_;
-      if (opt_.max_frames && frames_ >= opt_.max_frames && opt_.screenshot.empty()) break;
+      if (opt_.max_frames && frames_ >= opt_.max_frames && opt_.screenshot.empty()) {
+        if (opt_.bench && !glfwWindowShouldClose(win_)) bench_report();
+        break;
+      }
     }
   } catch (const vk::Error&) {
     if (opt_.screenshot.empty()) save_settings();  // e.g. a lost device: keep the user's state, then report and close
@@ -639,12 +644,15 @@ void App::frame() {
     loader_->want(need);
     last_need_ = need;
   }
+  const double after_want = now_s();
   poll_async();
+  const double after_poll = now_s();
   live_poll();
   map_->set_style(map_style_now());
 
   const double fu0 = now_s();
   ImGui_ImplVulkan_NewFrame();
+  const double after_vk_ui = now_s();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
   handle_input();
@@ -662,8 +670,9 @@ void App::frame() {
   // mid-gesture the labels keep their last placement and are re-placed after a 180 ms pause or on release
   map_->set_label_hold(dragging_ && drag_moved_ && now - gesture_t_ < 0.18);
   map_->prepare(cam_, packs_, blockers_, dt);
+  const double prof_prepare_end = now_s();
   {
-    const double f3 = now_s(), ms = (f3 - f0) * 1000;
+    const double f3 = prof_prepare_end, ms = (f3 - f0) * 1000;
     prof_.add_ms += (f1 - f0) * 1000;
     prof_.prep_ms += (f3 - f2) * 1000;
     prof_.worst_ms = std::max(prof_.worst_ms, ms);
@@ -672,7 +681,12 @@ void App::frame() {
 
   const auto bg = style::background();
   const float clear[4] = {bg.r / 255.0f, bg.g / 255.0f, bg.b / 255.0f, 1.0f};
-  if (!vk_->begin_frame(clear, [this](VkCommandBuffer cmd) { map_->upload(cmd); })) return;
+  double upload_start = 0, upload_end = 0;
+  if (!vk_->begin_frame(clear, [&](VkCommandBuffer cmd) {
+        if (opt_.bench) upload_start = now_s();
+        map_->upload(cmd);
+        if (opt_.bench) upload_end = now_s();
+      })) return;
   float dpr = 1;
   {
     int fw, fh;
@@ -698,6 +712,11 @@ void App::frame() {
     const double presented = now_s();
     b.frame_ms = (presented - (bench_last_present_ ? bench_last_present_ : frame_start)) * 1000;
     bench_last_present_ = presented;
+    if (frames_ < 5 || b.frame_ms > 33)
+      std::fprintf(stderr, "frame trace %d: wall %.2f request %.2f poll %.2f font-backend %.2f prepare %.2f acquire %.2f upload %.2f record %.2f present %.2f ms\n",
+                   frames_, b.frame_ms, (after_want - fn0) * 1000, (after_poll - after_want) * 1000,
+                   (after_vk_ui - fu0) * 1000, (prof_prepare_end - f2) * 1000, (upload_start - prof_prepare_end) * 1000,
+                   (upload_end - upload_start) * 1000, (fe - upload_end) * 1000, (presented - fe) * 1000);
     bench_.push_back(b);
     return;
   }
@@ -783,9 +802,13 @@ void App::poll_async() {
     try {
       fdata_ = fdata_req_.get();
       if (fdata_) {
-        if (!col_key_.empty()) set_col(col_key_);
-        set_rules(rules_);
-        set_filter(filter_);  // provinces need the municipality list
+        const double restore_start = now_s();
+        if (!col_key_.empty()) refresh_colours();
+        refresh_rules();
+        const double after_rules = now_s();
+        refresh_province_filter();
+        if (opt_.bench) std::fprintf(stderr, "restore frame %d: rules %.2f ms, filters %.2f ms\n", frames_,
+                                      (after_rules - restore_start) * 1000, (now_s() - after_rules) * 1000);
         if (!find_toast_.empty()) toast(find_toast_ + ": " + std::to_string(fpass_.size()) + " municipalities match");
         find_toast_.clear();
         if (!cmp_names_wait_.empty()) cmp_names(std::exchange(cmp_names_wait_, std::string()));
@@ -888,18 +911,21 @@ layers::MapStyle App::map_style_now() const {
   return ms;
 }
 
-void App::set_rules(std::vector<find::Rule> r) {
-  rules_ = std::move(r);
+void App::refresh_rules() {
   fpass_ = fdata_ ? find::run(*fdata_, rules_) : std::set<std::string>{};
   run_wards();
+}
+
+void App::set_rules(std::vector<find::Rule> r) {
+  rules_ = std::move(r);
+  refresh_rules();
   if (opt_.screenshot.empty()) {
     settings_->data()["find_rules"] = find::to_json(rules_);
     settings_->save();
   }
 }
 
-void App::set_filter(const layers::Filters& f) {
-  filter_ = f;
+void App::refresh_province_filter() {
   filter_.prov_munis.clear();
   if (fdata_)
     for (const auto& m : fdata_->munis) {
@@ -907,6 +933,11 @@ void App::set_filter(const layers::Filters& f) {
       const std::string p = m.prov == "LP" ? "LIM" : m.prov;
       if (filter_.prov.count(p)) filter_.prov_munis.insert(m.code);
     }
+}
+
+void App::set_filter(const layers::Filters& f) {
+  filter_ = f;
+  refresh_province_filter();
   if (opt_.screenshot.empty()) {
     auto& j = settings_->data()["filter"];
     j = json{{"volt", filter_.volt}, {"fuel", filter_.fuel}, {"party", filter_.party},

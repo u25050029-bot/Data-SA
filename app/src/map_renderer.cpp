@@ -7,6 +7,7 @@
 #include <cstring>
 #include <chrono>
 #include <set>
+#include <string_view>
 
 #include "shaders/map_frag.h"
 #include "shaders/map_vert.h"
@@ -595,6 +596,11 @@ bool MapRenderer::load_fonts(const std::string& dir) {
   const int any = std::max({fonts_.regular, fonts_.medium, fonts_.mono});
   for (int* f : {&fonts_.regular, &fonts_.medium, &fonts_.mono})
     if (*f < 0) *f = any;
+  // Street labels use the regular face. Bake common characters while loading the
+  // fonts so the first city tile can place street names without rasterizing them.
+  if (fonts_.regular >= 0)
+    for (unsigned char c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -.'"))
+      atlas_.glyph(fonts_.regular, c);
   return ok;
 }
 

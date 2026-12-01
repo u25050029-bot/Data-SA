@@ -150,11 +150,14 @@ TextRenderer::TextRenderer(vk::Context& ctx) : ctx_(ctx) {
   vk::check(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpi, nullptr, &pipeline_), "vkCreateGraphicsPipelines(text)");
   vkDestroyShaderModule(dev, vs, nullptr);
   vkDestroyShaderModule(dev, fs, nullptr);
+  for (auto& buffer : atlas_staging_)
+    buffer = ctx_.create_buffer(kAtlasBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 }
 
 TextRenderer::~TextRenderer() {
   const VkDevice dev = ctx_.device();
   vkDeviceWaitIdle(dev);
+  for (auto& b : atlas_staging_) ctx_.destroy_now(b);
   for (auto& b : verts_) ctx_.destroy_now(b);
   vkDestroyPipeline(dev, pipeline_, nullptr);
   vkDestroyPipelineLayout(dev, layout_, nullptr);
@@ -168,7 +171,8 @@ TextRenderer::~TextRenderer() {
 
 void TextRenderer::upload(VkCommandBuffer cmd, text::Atlas& atlas) {
   if (!atlas.dirty() && initialised_) return;
-  vk::Buffer staging = ctx_.create_buffer(kAtlasBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  // begin_frame has waited for this flight slot before recording its upload.
+  const auto& staging = atlas_staging_[ctx_.frame_number() % vk::Context::kFramesInFlight];
   std::memcpy(staging.mapped, atlas.pixels().data(), size_t(kAtlasBytes));
 
   // Earlier frames may still sample the atlas; a barrier orders this copy after them.
@@ -192,14 +196,13 @@ void TextRenderer::upload(VkCommandBuffer cmd, text::Atlas& atlas) {
   b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0,
                        nullptr, 1, &b);
-  ctx_.destroy_later(staging);
   initialised_ = true;
   atlas.clear_dirty();
 }
 
 void TextRenderer::draw(VkCommandBuffer cmd, const std::vector<text::Vertex>& verts, float dpr) {
   if (verts.empty() || !initialised_) return;
-  auto& buf = verts_[slot_++ % vk::Context::kFramesInFlight];
+  auto& buf = verts_[ctx_.frame_number() % vk::Context::kFramesInFlight];
   const VkDeviceSize bytes = verts.size() * sizeof(text::Vertex);
   if (buf.size < bytes) {
     ctx_.destroy_later(buf);
